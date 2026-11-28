@@ -69,7 +69,7 @@ Environment variables:
 | `OPENAI_API_KEY`, `TAVILY_API_KEY` | the staging keys |
 | `CORS_ORIGINS` | `http://localhost:3000` |
 | `CORS_ORIGIN_REGEX` | `https://vettan-[a-z0-9-]+-<scope>\.vercel\.app` |
-| `PYTHON_VERSION` | the version in `backend/runtime.txt`. Render's default is newer. |
+| `PYTHON_VERSION` | don't set it. `backend/.python-version` decides, and this variable would override it. |
 | `AUDIT_IP_SALT` | `openssl rand -hex 32` |
 | `GLOBAL_DAILY_BUDGET_USD` | `2` |
 | `SENTRY_DSN` | same as production |
@@ -187,6 +187,9 @@ them is revoked. Production still uses legacy keys and needs the same move befor
 - **Grouped minor and patch updates:** merge when CI is green, then release as usual.
 - **Major updates:** merge one at a time. Each needs a green smoke test plus a click-through on the
   staging preview before you promote it.
+- **Python:** change `backend/.python-version`, the Dockerfile's base image and CI's `python-version`
+  in one PR. Render follows the file on its next deploy, provided `PYTHON_VERSION` isn't set on the
+  service. Dependabot only offers patch releases of the base image.
 
 ## Notes
 - The free Render instance sleeps when idle, so the first request takes about a minute. The smoke test
