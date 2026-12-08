@@ -1120,6 +1120,9 @@ SENTRY_TRACES_SAMPLE_RATE=0.1
 Contributions are welcome. Open an issue to discuss larger changes before submitting a PR.
 
 ### Development Workflow
+
+What a PR has to prove, and the checks that enforce it, are in [docs/verification.md](docs/verification.md).
+
 ```bash
 # 1. Fork the repository on GitHub
 

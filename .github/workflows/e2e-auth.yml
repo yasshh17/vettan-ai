@@ -1,0 +1,53 @@
+name: E2E auth
+
+# Real sign-up, email confirmation and sign-in against a throwaway Supabase on the runner.
+# Kept out of ci.yml so a flaky image pull can't block Promote, which requires ci.yml green.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: e2e-auth-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-auth:
+    name: Frontend E2E (auth)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Start a throwaway Supabase on the runner
+        run: node e2e/auth/stack.mjs start
+
+      - name: Sign-up, confirmation and sign-in journeys
+        run: npx playwright test -c playwright.auth.config.ts
+
+      - name: Stop Supabase
+        if: always()
+        run: node e2e/auth/stack.mjs stop
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-auth
+          path: frontend/test-results/playwright-auth
+          retention-days: 7
