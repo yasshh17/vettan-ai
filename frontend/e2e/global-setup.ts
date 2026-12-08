@@ -9,7 +9,9 @@ export default async function globalSetup() {
   try {
     const env = readFileSync(path.join(__dirname, "..", ".env.local"), "utf8")
     const url = env.match(/^NEXT_PUBLIC_SUPABASE_URL=(.+)$/m)?.[1]?.trim()
-    if (url) realHost = new URL(url).hostname
+    const host = url ? new URL(url).hostname : ""
+    // A local dev Supabase shares 127.0.0.1 with the dummy origin and is nothing to leak.
+    if (host !== "127.0.0.1" && host !== "localhost") realHost = host
   } catch {
     // No .env.local: nothing real to leak.
   }

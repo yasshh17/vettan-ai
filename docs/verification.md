@@ -1,0 +1,205 @@
+# Verification
+
+How a change to Vettan gets from an idea to production, and what proves each step. Five rules
+drive it: done means proven, use what you built like a real user, the builder isn't the grader,
+guard the one-way doors, and turn every correction into a check.
+
+There are three kinds of gate, and they're kept apart on purpose:
+
+- **Enforced by GitHub or CI.** Nobody can skip these, agent or human.
+- **Enforced at runtime for agents.** A Claude Code hook decides before a command runs.
+- **Asked of whoever does the work.** Written here and in the PR template, checked in review, never enforced.
+  Being written down doesn't make them enforced.
+
+## The path to production
+
+```mermaid
+flowchart TD
+    W[Work on a branch] --> L[Local checks and journeys]
+    L --> R1[Fresh-context reviewer<br/>same model, no builder notes]
+    R1 --> PR[Pull request with Evidence section]
+    PR --> CI{CI}
+    CI -->|backend suites, every file| G1[Backend]
+    CI -->|tsc, vitest, build, audit| G2[Frontend]
+    CI -->|70 landing journeys| G3[E2E landing]
+    PR --> G4[E2E auth workflow<br/>sign-up, confirm, sign-in]
+    CI -->|applied files unchanged| G5[Migrations]
+    CI -->|guard table on Python 3.9| G7[Agent guard]
+    CI -->|gitleaks| G6[Secret scan]
+    PR --> CX[Codex review]
+    CX --> T{All threads resolved?}
+    G1 & G2 & G3 & G5 & G6 & G7 --> M{Required checks green?}
+    T --> MG[User merges to main]
+    M --> MG
+    MG --> S[Staging redeploys]
+    S --> SM[Smoke test signs in and asks a real question]
+    SM --> P{User runs Promote}
+    P -->|CI and smoke green for this exact SHA| REL[release branch]
+    REL --> PROD[Production: Render and Vercel]
+```
+
+`release` is production. Only the Promote workflow moves it, and Promote refuses unless `ci.yml`
+and the staging smoke test both passed for that exact commit. The auth journeys run in their own
+workflow (`e2e-auth.yml`) on purpose: they pull Supabase's Docker images, and a flaky pull must not
+hold up a production release.
+
+## The agent guard
+
+With the hook switched on, every Bash command a Claude Code agent runs here goes through
+`.claude/hooks/one_way_doors.py` first. It's switched on per machine, in `.claude/settings.json`
+(kept out of git with the rest of the local agent setup):
+
+```json
+{
+  "permissions": { "deny": ["Read(**/.env)", "Read(**/.env.local)"] },
+  "hooks": {
+    "PreToolUse": [{
+      "matcher": "Bash",
+      "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/one_way_doors.py\"", "timeout": 10 }]
+    }]
+  }
+}
+```
+
+```mermaid
+flowchart LR
+    C[Agent's Bash command] --> H[one_way_doors.py]
+    H -->|production, irreversible| D[Denied, with the reason]
+    H -->|commit, push, PR change,<br/>reset --hard, clean, branch -D| A[Harness asks the user]
+    H -->|everything else| N[Normal permission flow]
+```
+
+The hook tokenizes the command the way a shell would, so separators inside quotes stay inside
+their argument and heredoc bodies are treated as data. That means a commit message that mentions
+`gh pr merge` passes, but `bash -c "git push origin main; echo"` doesn't. It unwraps `sudo`, `env`,
+`timeout`, `nice`, `rtk proxy`, `eval`, `bash -c`, subshells and `if`/`then` blocks, plus package
+runners (`npx`, `npm exec`, `pnpm dlx`, `bunx`). It follows `cd` to find the branch a bare
+`git push` would push. Supabase commands are allowed only from a local-only list. If the hook
+crashes, or can't parse a command that mentions a guarded tool, it asks instead of letting the
+command through. Its table of commands that must be denied, asked or left alone is
+`.claude/hooks/test_one_way_doors.py`. CI runs it on Python 3.9, the version macOS gives hooks.
+
+**It reads the command text, so it's a seatbelt, not a lock.** These get past it: `python -c`
+calling `os.system`, backticks, a production URL kept in an environment variable
+(`psql "$PROD_DATABASE_URL"`), and `cat .env` (the `.env` denial covers the Read tool, not Bash). Two things actually hold: GitHub's rules on `main` and `release`, and
+keeping production credentials off this machine (the local `.env` files point at the local stack).
+
+## The five rules, mapped to Vettan
+
+| Rule | Enforced | Where |
+|---|---|---|
+| 1. Done means proven | CI | `ci.yml`: every `backend/tests/test_*.py` must have a step, or the "Every test file runs in CI" step fails. tsc, vitest, build, npm audit, Docker image health. Required checks on `main` |
+| | asked | PR template's Evidence section: real command output, "not run" said out loud |
+| 2. Use it like a person | CI | `e2e-landing` in `ci.yml` (70 journeys, outside traffic blocked). `e2e-auth.yml` (real sign-up and email confirmation against a throwaway Supabase on the runner). `smoke.yml` on staging after every merge |
+| | asked | `vettan-chrome-test` skill for journeys the suites don't cover |
+| 3. Builder isn't the grader | GitHub | Codex reviews every PR. `main` requires every review thread resolved |
+| | asked | Fresh-context reviewer before the PR (prompt below). Same model, so its blind spots overlap the builder's |
+| 4. One-way doors | GitHub | `main`: required checks, no force push, admins included. `release`: only Promote may update it |
+| | runtime | `one_way_doors.py` hook and `.env` read denial, on machines that switch them on |
+| | CI | "Applied migrations unchanged": a PR may only add migration files |
+| 5. Correction → check | CI | The test-discovery step above means a regression test can't sit unrun |
+| | asked | Bug fixes show the test failing before the fix, in the PR |
+
+## Developer workflow
+
+1. Write the acceptance criteria down before starting (they go in the PR's Why section).
+2. Build on a branch. A bug fix starts with a test that fails for the reported reason.
+3. Run the checks your change touches (commands below) and keep the output.
+4. Use the change: the e2e suite that covers it, the local stack, or `vettan-chrome-test`.
+5. Run the fresh-context reviewer. Fix what holds up.
+6. Open the PR with the template filled in. Codex reviews it, and you resolve every thread.
+7. Merge when required checks are green. Staging smoke runs on its own. Then Promote.
+
+### Commands
+
+| Area | Command (from the directory shown) |
+|---|---|
+| Backend suites | `backend/`: `./venv/bin/python tests/test_<name>.py`. A new file needs its own step in `ci.yml` |
+| Analytics SQL | `backend/`: `ANALYTICS_TEST_DATABASE_URL=postgresql://postgres@localhost:<port>/postgres ./venv/bin/python tests/test_analytics_sql.py` against a throwaway Postgres 16. It skips without one, and a skip isn't a pass |
+| Agent guard | repo root: `python3 .claude/hooks/test_one_way_doors.py` |
+| Frontend | `frontend/`: `npx tsc --noEmit` and `npm test` |
+| Landing journeys | `frontend/`: `npx playwright test` |
+| Auth journeys | `frontend/`: `node e2e/auth/stack.mjs start`, `npx playwright test -c playwright.auth.config.ts`, `node e2e/auth/stack.mjs stop`. It uses the same ports as a dev Supabase (54321–54324), so stop that one first |
+
+Local traps, each hit while setting this up:
+- Run `npm ci` and the tests on Node 20.19 or newer. On 20.12, npm skips Rolldown's native binding
+  so vitest won't start, and the build can't load Tailwind's ES-module dependency.
+- After a dependency bump, run `npm ci`. A stale `node_modules` once kept Next 16.4.3 against a
+  lockfile of 16.4.6, and the build refused to run on the old version's advisory.
+- After `npm ci` bumps Playwright, run `npx playwright install chromium`.
+
+### The fresh-context reviewer
+
+Start a new agent with no history from the build session. Give it only the request, and leave out
+your summary and test claims:
+
+> You're reviewing a change to Vettan that you didn't write. The requirement, verbatim:
+> <request and acceptance criteria>. Read `git diff origin/main...HEAD` and any repo files you need.
+> Report correctness bugs, security problems, unhandled edge cases and missing or weak tests. For
+> each, give file:line and a concrete input that breaks it. Don't summarize or praise the change.
+> If nothing is blocking, say so in one line.
+
+## Verification of this setup
+
+Run locally on 2026-12-08 (macOS, Node 20.19.0, Python 3.12.6), before the PR:
+
+| Check | Result |
+|---|---|
+| All 23 backend suites, as `ci.yml` lists them | every one exits 0 |
+| `test_analytics_sql.py` on a throwaway Postgres 16 | 150 checks pass (without a database it skips, which isn't counted) |
+| `test_supabase_admin_client.py`, which no CI step ran before | 9 checks pass; now has a step |
+| `npx tsc --noEmit` | exit 0 |
+| `npm test` (vitest) | 39 files, 292 tests pass |
+| Landing journeys | 70 pass |
+| Auth journeys (throwaway Supabase in Docker) | 10 pass |
+| One-way-door guard table | 147 checks pass on macOS `python3` 3.9.6 and in the `python:3.9-slim` image CI uses (3.9.25) |
+
+Each new guard was seen failing before it was trusted:
+
+| Guard | How it was made to fail | Result |
+|---|---|---|
+| Every test file runs in CI | Ran against `main`'s `ci.yml` | fails, naming `test_supabase_admin_client.py`: the gap was real |
+| Applied migrations unchanged | Scratch branch: add a migration, then edit 0013, then delete 0012 | add passes; edit and delete fail, listing the files |
+| Guard tests | Five broken copies of the hook, each in its own scratch folder (table below) | every one fails the suite |
+| Hook, live in Claude Code | `git push --dry-run origin HEAD:release` | denied before running: "Pushing to release ships code (production)" |
+| Hook, live in Claude Code | deleting a branch | the harness stopped and asked the user |
+
+The guard's mutation run. The unmodified hook passes all 147 checks. Its SHA-256 matched before and
+after the run, so only the copies were changed:
+
+| Defect put into a copy | Failing checks |
+|---|---|
+| `release` dropped from the protected branches | 12 |
+| `+refspec` force pushes allowed | 1 |
+| Production project ref allowed | 3 |
+| Quote-blind parsing (quotes stripped before tokenizing) | 5: three dangerous commands let through, two harmless ones denied |
+| Heredoc bodies parsed as commands | 1 |
+
+A first attempt at the quote-blind mutant (clearing shlex's `punctuation_chars`) only crashed the
+suite, so it proved nothing about the checks. It was replaced by the one above, which the checks
+catch.
+
+A fresh-context review of the first version of the hook found real gaps: separators inside quoted
+`bash -c` bodies, `gh run rerun` of a Promote run, wrappers like `timeout` and `rtk proxy`, a
+Supabase denylist where an allowlist belonged, and harmless commit messages being denied. The same
+review found the first design put the auth e2e job in `ci.yml`, where a flaky run would block
+Promote. Each gap became a case in the guard table first and was seen failing before the hook was
+rewritten.
+
+Both e2e safety guards (`global-setup.ts`) refused to run on any machine whose `.env.local` points at
+a local Supabase, because the local and dummy origins share `127.0.0.1`. They now skip loopback
+URLs and still compare any hosted Supabase host as before. The auth suite refused before the change and passes after it.
+
+## Limitations
+
+- The hook reads command text. It catches mistakes and won't stop someone trying to get around it.
+- It sees a command before the shell expands it, so variables are opaque. `rm -rf "$DIR"` asks
+  even when `$DIR` is a scratch folder (write the literal path), and a production URL inside a
+  variable gets through.
+- Codex and the fresh-context reviewer are both models. Agreement between them isn't proof, and
+  the CI checks carry the weight.
+- `e2e-auth` isn't a required check until it has been green on a few PRs, and it never gates Promote.
+- Nothing yet exercises the research flow end to end against a real model outside staging; the
+  e2e suites answer research requests themselves so nothing paid runs. The staging smoke test is
+  the only real-model journey.
+- No linter runs in CI (no ESLint or Ruff). Worth adding separately; it would flag existing code.

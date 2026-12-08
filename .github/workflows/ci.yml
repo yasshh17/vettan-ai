@@ -150,6 +150,80 @@ jobs:
       - name: Staging smoke script tests
         run: python tests/test_smoke.py
 
+      - name: Admin client tests
+        run: python tests/test_supabase_admin_client.py
+
+      - name: Every test file runs in CI
+        # test_supabase_admin_client.py sat unrun for months; a new suite must get a step above.
+        run: |
+          missing=0
+          for f in tests/test_*.py; do
+            grep -Eq "^ +run: python $f\$" ../.github/workflows/ci.yml || { echo "::error::$f has no CI step"; missing=1; }
+          done
+          exit $missing
+
+  agent-guard:
+    name: Agent one-way-door guard
+    runs-on: ubuntu-latest
+    # The hook runs on macOS's system python3, which is 3.9.
+    container: python:3.9-slim
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Guard tests
+        run: python .claude/hooks/test_one_way_doors.py
+
+  migrations:
+    name: Applied migrations unchanged
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Only new migration files
+        # Production has already run the existing files; a change there never reaches it.
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          changed=$(git diff --name-status "origin/$BASE...HEAD" -- supabase/migrations | grep -v '^A' || true)
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            echo "::error::Existing migrations were modified. Add a new numbered migration instead."
+            exit 1
+          fi
+
+  e2e-landing:
+    name: Frontend E2E (landing)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Landing journeys (network to Supabase and the API is blocked)
+        run: npx playwright test
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-landing
+          path: frontend/test-results/playwright
+          retention-days: 7
+
   backend-image:
     name: Backend image (build, health, stop)
     runs-on: ubuntu-latest

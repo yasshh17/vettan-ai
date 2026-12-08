@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test"
 
-// Browser checks for the landing preview. Local only for now, not part of CI.
-// Real-auth tests live in e2e/auth with playwright.auth.config.ts.
+// Browser checks for the landing preview; CI runs them as "Frontend E2E (landing)".
+// Real-auth tests live in e2e/auth with playwright.auth.config.ts (.github/workflows/e2e-auth.yml).
 //
 // Isolation: the test server gets dead Supabase and API origins. Variables set here win over
 // .env.local, so neither the browser nor the server-side proxy can reach a real project.
