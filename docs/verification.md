@@ -119,7 +119,7 @@ keeping production credentials off this machine (the local `.env` files point at
 | Agent guard | repo root: `python3 .claude/hooks/test_one_way_doors.py` |
 | Frontend | `frontend/`: `npx tsc --noEmit` and `npm test` |
 | Landing journeys | `frontend/`: `npx playwright test` |
-| Auth journeys | `frontend/`: `node e2e/auth/stack.mjs start`, `npx playwright test -c playwright.auth.config.ts`, `node e2e/auth/stack.mjs stop`. It uses the same ports as a dev Supabase (54321–54324), so stop that one first |
+| Auth journeys | `frontend/`: `node e2e/auth/stack.mjs start`, `npx playwright test -c playwright.auth.config.ts`, `node e2e/auth/stack.mjs stop`. Its ports (2532x) don't clash with a dev Supabase (5432x) |
 
 Local traps, each hit while setting this up:
 - Run `npm ci` and the tests on Node 20.19 or newer. On 20.12, npm skips Rolldown's native binding
