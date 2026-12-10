@@ -1,11 +1,11 @@
 # Core Backend
-fastapi==0.165.0
-uvicorn[standard]==0.54.0
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
 pydantic==2.14.4
 python-dotenv==1.2.4
 
 # OpenAI
-openai==3.57.0
+openai==3.65.0
 
 # The live research pipeline (agent/research_pipeline.py) calls the Tavily
 # HTTP API directly via httpx, not through the tavily-python SDK. LangChain,
@@ -24,7 +24,7 @@ supabase==2.34.1
 websockets==15.0.1
 
 # Shared rate limits across workers, when REDIS_URL is set.
-redis==8.1.0
+redis==8.2.0
 
 # Error tracking, when SENTRY_DSN is set.
 sentry-sdk[fastapi]==2.75.0
