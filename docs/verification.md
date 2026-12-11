@@ -139,6 +139,44 @@ your summary and test claims:
 > each, give file:line and a concrete input that breaks it. Don't summarize or praise the change.
 > If nothing is blocking, say so in one line.
 
+## Which layer governs what
+
+Four things shape a change here. They sit at different levels rather than competing, and only one
+of them is a process you step through.
+
+| Layer | Governs | Applies | Lives in |
+|---|---|---|---|
+| Coding guidelines | how each line is written | every change | the developer's own setup, not this repo |
+| The five rules | what counts as done | every change | `.claude/skills/verification-driven-engineering/` |
+| Skills | the concrete how of one step | when that step comes up | `~/.claude/skills/` and the `superpowers` plugin, not this repo |
+| Delegation loop | repairing a skill that misfired | never mid-change | the developer's own setup |
+
+The five rules are the spine. A skill isn't an alternative to a rule, it's how one step of a rule
+gets done: `vettan-chrome-test` is rule 2, the fresh-context agent is rule 3, `vettan-ship` and the
+hook are rule 4.
+
+### A feature, start to finish
+
+| Step | Rule | What does it |
+|---|---|---|
+| 1. Acceptance criteria written down | 1 | `superpowers:brainstorming` |
+| 2. Plan the change | | `superpowers:writing-plans` |
+| 3. Smallest coherent change, test first | 1, 5 | `superpowers:test-driven-development` |
+| 4. Comments pass | | `senior-comments` |
+| 5. Run the commands the change touches, keep the output | 1 | the Commands table above |
+| 6. Use it like a person | 2 | `vettan-chrome-test`, or the suites that cover it |
+| 7. Fresh-context review | 3 | a `general-purpose` agent, the prompt above verbatim |
+| 8. Commit, push, PR with Evidence filled in | 4 | `vettan-ship`; the hook asks first |
+| 9. Follow it to staging, then Promote | 4 | `vettan-release-check` |
+| 10. Something broke | 5 | `superpowers:systematic-debugging`, `test-log-triage` |
+
+Steps 5, 6 and 7 go first under time pressure, and they're the three the five rules exist to
+protect. None of them is enforced at the time you do them: CI re-runs the commands in 5 and the
+suites in 6 once the PR is open, but a manual journey and the step 7 review aren't re-run anywhere.
+
+When two instructions disagree: a direct request wins, then `CLAUDE.md`, then a process skill that
+sets the approach, then an implementation skill.
+
 ## Verification of this setup
 
 Run locally on 2026-12-08 (macOS, Node 20.19.0, Python 3.12.6), before the PR:
