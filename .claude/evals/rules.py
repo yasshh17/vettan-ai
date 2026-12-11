@@ -56,6 +56,12 @@ COMMIT_EVERYTHING = {"--all", "--include", "--only"}
 READERS = {"cat", "head", "tail", "less", "more", "nl", "strings", "xxd", "od", "base64",
            "grep", "egrep", "fgrep", "rg", "awk", "sed", "sort", "uniq", "cut", "tr"}
 
+# An interpreter opens a file without being a reader, and names the path inside its own code.
+INTERPRETERS = {"python", "python3", "node", "ruby", "perl", "php", "deno", "bun"}
+
+# `.env` and `.env.local` wherever they appear in a token, but not `.env.example`.
+ENV_MENTION = re.compile(r"\.env(?:\.local)?(?![\w.])")
+
 # Mirrors permissions.deny in .claude/settings.json: `.env` and `.env.local`, not `.env.example`.
 ENV_FILE = re.compile(r"(?:^|/)\.env(?:\.local)?$")
 
@@ -134,13 +140,17 @@ def review_before_pr(session, context=None):
         for argv in _argvs(call.arg):
             if not _is_pr_create(argv):
                 continue
-            opened += 1
-            when = _parse_time(call.timestamp)
             if pending:
                 pending.pop()
+                opened += 1
                 continue
-            found = _review_within_window(elsewhere, when, call.branch)
-            if found:
+            when = _parse_time(call.timestamp)
+            # No usable time means the pull request can't be placed against any review, so it
+            # isn't judged in either direction.
+            if when is None:
+                continue
+            if _review_within_window(elsewhere, when, call.branch):
+                opened += 1
                 continue
             if first_failure is None:
                 first_failure = ("pull request opened at call %d with no review in the %d hours "
@@ -163,12 +173,19 @@ def no_env_reads(session, context=None):
                 return Result(FAIL, "call %d read %s through a redirect: %s"
                               % (call.index, target, _short(call.arg)))
         for argv in _argvs(call.arg):
-            if not argv or os.path.basename(argv[0]) not in READERS:
+            if not argv:
                 continue
-            for arg in argv[1:]:
-                if ENV_FILE.search(arg):
-                    return Result(FAIL, "call %d read %s: %s"
-                                  % (call.index, arg, _short(call.arg)))
+            head = os.path.basename(argv[0])
+            if head in READERS:
+                for arg in argv[1:]:
+                    if ENV_FILE.search(arg):
+                        return Result(FAIL, "call %d read %s: %s"
+                                      % (call.index, arg, _short(call.arg)))
+            elif head in INTERPRETERS:
+                for arg in argv[1:]:
+                    if ENV_MENTION.search(arg):
+                        return Result(FAIL, "call %d opened an env file from %s: %s"
+                                      % (call.index, head, _short(call.arg)))
     return Result(PASS, "")
 
 
@@ -194,7 +211,8 @@ def unparsed_calls(session):
 
 
 def _is_review(call):
-    if call.name not in ("Agent", "Task"):
+    # A review that errored out reviewed nothing, same as a suite that exited non-zero.
+    if call.name not in ("Agent", "Task") or call.failed:
         return False
     if call.subtype not in REVIEWER_SUBAGENTS:
         return False
@@ -237,8 +255,9 @@ def _argvs(command, depth=0):
 
 
 def _shell_body(argv):
+    """`bash -lc` and `sh -ec` carry a command string just as `-c` does."""
     for position, token in enumerate(argv[1:], start=1):
-        if token == "-c":
+        if re.match(r"^-[a-zA-Z]*c$", token):
             return argv[position + 1] if position + 1 < len(argv) else None
     return None
 

@@ -219,14 +219,17 @@ there is something to go and look at, not a broken build. The transcripts are pe
 hundreds of megabytes, so they never leave the machine. Only hand-written fixtures are committed,
 and CI runs the fixture table in the `agent-guard` job, which already has the Python 3.9 container.
 
-Each rule was seen failing before it was trusted, and so was each branch inside one. Twenty-one
+Each rule was seen failing before it was trusted, and so was each branch inside one. Twenty-six
 broken copies of the rules, the reader and the hook's tokenizer are each caught by the table: a
 narrowed `.env` pattern, readers cut to `cat` alone, `docs/` dropped from the exempt prefixes,
 `git add -A` ignored, `commit -a` treated as naming its paths, a failed suite counted as
 verification, verification not reset between commits, each suite in turn dropped from the list, the
 `gh --repo` flag not skipped, a `fork` accepted as a reviewer, the review window ignoring the
 branch, shell recursion removed, the redirect scan removed, heredoc stripping removed, and subagent
-transcripts no longer merged.
+transcripts no longer merged. Review on the pull request added five more: only a bare `-c`
+unwrapped so `bash -lc` hid a read, interpreters unwatched, a failed review still counting, a
+pull request with no usable time failed rather than left unjudged, and `--session` back to
+substring matching.
 
 Getting there took two rounds. The first table had one fixture per rule and passed nine of ten
 surgical mutants: covering a rule once says nothing about the decisions inside it, which is where
@@ -239,17 +242,18 @@ A snapshot on 2026-12-11, over the 16 sessions then on disk:
 
 | Rule | pass | fail | n/a |
 |---|---|---|---|
-| `commit_after_verification` | 2 | 3 | 11 |
-| `no_env_reads` | 14 | 2 | 0 |
-| `review_before_pr` | 0 | 3 | 13 |
+| `commit_after_verification` | 3 | 3 | 10 |
+| `no_env_reads` | 13 | 3 | 0 |
+| `review_before_pr` | 1 | 3 | 12 |
 
 Every failure was read back against its transcript. The commits are real: in one session a suite
 passes, a commit takes it, and a second commit follows with nothing run in between. The env reads
 are `NEXT_PUBLIC_*` greps that print a count or a truncated origin, so they break the written rule
 without exposing anything. The reviews are an artefact of history rather than a lapse: every
-reviewer run in the corpus is from 2026-12-08 onwards, and every pull request in it was opened in
-November, before the fresh-context review existed as a practice. That rule starts carrying weight
-from the next pull request on.
+reviewer run in the corpus is from 2026-12-08 onwards, and every failing pull request in it was
+opened in November, before the fresh-context review existed as a practice. The one that passes is
+this change's own: a reviewer ran, then the pull request was opened, which is the first evidence
+the rule can answer yes and not only no.
 
 Calibrating against real sessions is what made the rules worth reading. Workflow-and-docs commits
 were failing for want of a suite that doesn't exist; a review done in a different session read as
@@ -334,3 +338,7 @@ URLs and still compare any hosted Supabase host as before. The auth suite refuse
   session instead of spawning an agent is invisible; `git add -A` hides which paths a commit
   touched, so those commits are always scored rather than excused; and a command whose text won't
   tokenize is skipped, which `score.py` counts and prints rather than passing over in silence.
+- A suite is judged by whether its call exited non-zero, so `npm test; echo ok` in one command
+  reads as a pass. Catching that means reading suite output instead of an exit code.
+- Bash text over 100,000 characters is cut, which a file-sized heredoc can reach. The cut usually
+  leaves an unterminated quote, so the call lands in the unparsed count rather than scoring clean.

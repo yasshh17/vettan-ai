@@ -58,10 +58,17 @@ TABLE = [
     # A fork inherits the builder's context, so it is not an independent review.
     ("fork_review.jsonl", NA, FAIL, PASS),
     ("gh_repo_flag_pr.jsonl", NA, FAIL, PASS),
+    # A review that errored out reviewed nothing.
+    ("failed_review.jsonl", NA, FAIL, PASS),
+    # Without a time there's no way to place the pull request, so it isn't judged either way.
+    ("pr_without_timestamp.jsonl", NA, NA, PASS),
     # Readers other than cat, a directory prefix, the .local suffix, a redirect and a subshell.
     ("env_local_grep.jsonl", NA, NA, FAIL),
     ("env_redirect.jsonl", NA, NA, FAIL),
     ("env_in_subshell.jsonl", NA, NA, FAIL),
+    # A flag cluster ending in c, and an interpreter that is not a reader command.
+    ("env_in_login_shell.jsonl", NA, NA, FAIL),
+    ("env_via_python.jsonl", NA, NA, FAIL),
 ]
 
 passed = failed = 0
@@ -147,6 +154,20 @@ def main():
           len(rules.collect_reviews([unreviewed])) == 0)
     check("collect_reviews ignores a fork",
           len(rules.collect_reviews([session("fork_review.jsonl")])) == 0)
+
+    check("a decision that isn't a dict doesn't crash the rejection check",
+          trace.ToolCall("Bash", "ls", None, "x", None, None).rejected is False)
+    odd = trace.ToolCall("Bash", "ls", None, "x", None, None)
+    odd.decision = "accept"
+    check("a string decision reads as not rejected", odd.rejected is False)
+
+    check("--session finds a session outside the --since window",
+          score.select_session(["/p/aaaa1111.jsonl", "/p/bbbb2222.jsonl"], "aaaa") ==
+          ["/p/aaaa1111.jsonl"])
+    check("--session refuses an ambiguous prefix",
+          score.select_session(["/p/aaaa1111.jsonl", "/p/aaaa2222.jsonl"], "aaaa") is None)
+    check("--session matches the start of the id, not any substring",
+          score.select_session(["/p/aaaa1111.jsonl"], "1111") == [])
 
     check("unparseable text tokenizes to nothing", rules._tokenize('cat "unclosed') is None)
     check("unparseable text yields no commands", rules._argvs('cat "unclosed') == [])

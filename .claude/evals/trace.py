@@ -19,8 +19,9 @@ PROJECTS = os.path.expanduser("~/.claude/projects")
 # leaving it out keeps a long session small in memory.
 ARG_FIELD = {"Bash": "command", "Agent": "prompt", "Task": "prompt"}
 
-# Bash text is parsed, so truncating it mid-quote would turn a valid command into an unparseable
-# one. Prompts are only pattern-matched, so they can be cut.
+# Bash text is parsed, so a cut mid-quote turns a valid command into an unparseable one. The limit
+# is high enough that it takes a file-sized heredoc to reach, and score.py counts what it loses.
+# Prompts are only pattern-matched, so they can be cut freely.
 ARG_LIMIT = {"Bash": 100000}
 DEFAULT_ARG_LIMIT = 8000
 
@@ -43,7 +44,8 @@ class ToolCall(object):
     @property
     def rejected(self):
         """A refused command never ran, whoever refused it, so no rule should score it."""
-        return (self.decision or {}).get("decision") == "reject"
+        decision = self.decision if isinstance(self.decision, dict) else {}
+        return decision.get("decision") == "reject"
 
     def __repr__(self):
         return "ToolCall(%d, %s, %r)" % (self.index, self.name, self.arg[:60])

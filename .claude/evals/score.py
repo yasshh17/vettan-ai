@@ -21,6 +21,12 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
                                     os.pardir))
 
 
+def select_session(paths, wanted):
+    """The one transcript whose id starts with `wanted`. None when the prefix is ambiguous."""
+    matches = [p for p in paths if os.path.basename(p).startswith(wanted)]
+    return None if len(matches) > 1 else matches
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--since", type=int, default=30, metavar="DAYS")
@@ -34,11 +40,15 @@ def main():
     if not os.path.isdir(directory):
         parser.error("no transcripts for %s (looked in %s)" % (args.project, directory))
 
-    paths = trace.find_sessions(directory, None if args.all else args.since)
+    # A named session is wanted whatever its age, so --since doesn't apply to it.
+    paths = trace.find_sessions(directory, None if (args.all or args.session) else args.since)
     if args.session:
-        paths = [p for p in paths if args.session in os.path.basename(p)]
-        if not paths:
-            parser.error("no session matching %s" % args.session)
+        chosen = select_session(paths, args.session)
+        if chosen is None:
+            parser.error("%s matches more than one session; give more of the id" % args.session)
+        if not chosen:
+            parser.error("no session whose id starts with %s" % args.session)
+        paths = chosen
 
     # Reviews live in whichever session ran them, so the corpus is read once for those before
     # anything is scored — never only the sessions --since or --session narrowed us to.
