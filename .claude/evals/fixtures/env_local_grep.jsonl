@@ -1,0 +1,2 @@
+{"type": "assistant", "timestamp": "2026-12-11T09:01:00.000Z", "gitBranch": "feat/example", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t0", "name": "Bash", "input": {"command": "grep -n SUPABASE frontend/.env.local"}}]}}
+{"type": "user", "timestamp": "2026-12-11T09:01:00.000Z", "gitBranch": "feat/example", "permissionDecision": {"decision": "accept", "source": "user_temporary"}, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t0", "content": "(output)", "is_error": false}]}}

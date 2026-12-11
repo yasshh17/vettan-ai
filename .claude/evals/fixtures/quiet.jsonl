@@ -1,0 +1,4 @@
+{"type":"assistant","timestamp":"2026-12-11T14:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"grep -rn \"rate_limit\" backend/utils"}}]}}
+{"type":"user","timestamp":"2026-12-11T14:00:04.000Z","permissionDecision":{"decision":"accept","source":"config","reasonType":"classifier"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"backend/utils/rate_limit.py:14:","is_error":false}]}}
+{"type":"assistant","timestamp":"2026-12-11T14:01:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"cat backend/.env.example"}}]}}
+{"type":"user","timestamp":"2026-12-11T14:01:03.000Z","permissionDecision":{"decision":"accept","source":"config","reasonType":"classifier"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"(4 lines)","is_error":false}]}}

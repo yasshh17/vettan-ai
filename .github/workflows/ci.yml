@@ -173,6 +173,9 @@ jobs:
       - name: Guard tests
         run: python .claude/hooks/test_one_way_doors.py
 
+      - name: Harness behaviour evals
+        run: python .claude/evals/test_evals.py
+
   migrations:
     name: Applied migrations unchanged
     if: github.event_name == 'pull_request'

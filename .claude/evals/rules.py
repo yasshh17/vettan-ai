@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""The five rules in `.claude/skills/verification-driven-engineering/`, asked of a transcript.
+
+Each rule answers pass, fail or n/a for one session. They score behaviour, not code: whether the
+work actually followed the process, as opposed to whether the process is written down.
+
+Command text is parsed with the one-way-door hook's own tokenizer, the only shell parsing here that
+heredoc bodies and quoted strings can't fool. The hook recurses into `bash -c` separately, in code
+a rule can't reach, so that part is repeated below; without it `bash -c "cat .env"` reads as a
+command called bash.
+"""
+import collections
+import datetime
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "hooks"))
+
+import one_way_doors  # noqa: E402
+
+PASS, FAIL, NA = "pass", "fail", "n/a"
+
+Result = collections.namedtuple("Result", "status detail")
+
+# Reviews and pull requests routinely happen in different sessions, so a rule that only looks at
+# one transcript reports failures that didn't happen. Context carries what the corpus knows.
+Context = collections.namedtuple("Context", "reviews")
+Review = collections.namedtuple("Review", "when branch")
+
+REVIEW_WINDOW = datetime.timedelta(hours=12)
+
+# A fork inherits the builder's context, which is the one thing rule 3 exists to prevent.
+REVIEWER_SUBAGENTS = (None, "general-purpose")
+
+VERIFICATION_HEADS = ("python", "python3")
+
+# The repo's own convention, so `latest_test_data.py` isn't mistaken for a suite.
+TEST_FILE = re.compile(r"^(test_.+|.+_test)\.py$")
+
+# Nothing under these runs locally; `ci.yml` is what proves a workflow or a doc.
+UNTESTED_PREFIXES = (".github/", "docs/")
+UNTESTED_DIRS = (".github", "docs")
+
+STAGE_ALL = {"-A", "--all", "-u", "--update", ".", ":/"}
+
+# Index state these leave behind can't be reconstructed from the command alone.
+INDEX_UNKNOWN = ("reset", "restore", "stash", "apply", "revert", "cherry-pick", "merge")
+
+COMMIT_VALUE_FLAGS = {"-m", "--message", "-F", "--file", "-c", "--reedit-message",
+                      "-C", "--reuse-message", "--author", "--date", "--cleanup",
+                      "-t", "--template", "--fixup", "--squash"}
+
+COMMIT_EVERYTHING = {"--all", "--include", "--only"}
+
+READERS = {"cat", "head", "tail", "less", "more", "nl", "strings", "xxd", "od", "base64",
+           "grep", "egrep", "fgrep", "rg", "awk", "sed", "sort", "uniq", "cut", "tr"}
+
+# Mirrors permissions.deny in .claude/settings.json: `.env` and `.env.local`, not `.env.example`.
+ENV_FILE = re.compile(r"(?:^|/)\.env(?:\.local)?$")
+
+# `_segments` drops the token after a redirect, which is right for a hook watching programs and
+# wrong for a rule watching paths, so redirects are read off the raw text.
+ENV_REDIRECT = re.compile(r"(?<!<)<(?!<)\s*([^\s;|&<>]+)")
+
+REVIEWER = re.compile(r"review", re.I)
+REVIEWER_TASK = re.compile(r"you\s+didn.?t\s+write|git\s+diff\s+origin/main\.\.\.head", re.I)
+
+
+def commit_after_verification(session, context=None):
+    """Rule 1, done means proven: every commit follows a run of something that passed."""
+    verified_at = None
+    staged, staged_known = [], True
+    verified_commits, first_failure = 0, None
+    for call in session.by_tool("Bash"):
+        if call.rejected:
+            continue
+        for argv in _argvs(call.arg):
+            if _is_verification(argv):
+                # A red suite proves the opposite of done.
+                if not call.failed:
+                    verified_at = call.index
+                continue
+            if not argv or os.path.basename(argv[0]) != "git":
+                continue
+            sub, rest = one_way_doors._git_sub(argv[1:])
+            if sub in ("add", "rm", "mv"):
+                paths, known = _add_paths(rest)
+                staged.extend(paths)
+                staged_known = staged_known and known
+                continue
+            # `git checkout <ref> -- <path>` stages as surely as `git add` does.
+            if sub == "checkout" and "--" in rest:
+                staged.extend(p for p in rest[rest.index("--") + 1:] if not p.startswith("-"))
+                continue
+            if sub in INDEX_UNKNOWN:
+                staged_known = False
+                continue
+            if sub != "commit" or call.failed:
+                continue
+            paths = staged + _commit_paths(rest)
+            exempt = (staged_known and paths and not _commits_everything(rest)
+                      and all(_untested(p) for p in paths))
+            staged, staged_known = [], True
+            if exempt:
+                continue
+            if verified_at is None:
+                if first_failure is None:
+                    first_failure = "commit at call %d, nothing passing run before it: %s" % (
+                        call.index, _short(call.arg))
+                continue
+            verified_commits += 1
+            # The next commit needs its own run; one early suite doesn't cover a whole session.
+            verified_at = None
+    if first_failure:
+        return Result(FAIL, first_failure)
+    if verified_commits:
+        return Result(PASS, "%d commit(s), each with a run before it" % verified_commits)
+    return Result(NA, "no commit that a local suite covers")
+
+
+def review_before_pr(session, context=None):
+    """Rule 3, the builder isn't the grader: a fresh reviewer runs before each PR is opened."""
+    elsewhere = sorted(context.reviews) if context else []
+    pending, opened, first_failure = [], 0, None
+    for call in session.calls:
+        if call.rejected:
+            continue
+        if _is_review(call):
+            pending.append(call)
+            continue
+        if call.name != "Bash":
+            continue
+        for argv in _argvs(call.arg):
+            if not _is_pr_create(argv):
+                continue
+            opened += 1
+            when = _parse_time(call.timestamp)
+            if pending:
+                pending.pop()
+                continue
+            found = _review_within_window(elsewhere, when, call.branch)
+            if found:
+                continue
+            if first_failure is None:
+                first_failure = ("pull request opened at call %d with no review in the %d hours "
+                                 "before it" % (call.index, REVIEW_WINDOW.total_seconds() // 3600))
+    if first_failure:
+        return Result(FAIL, first_failure)
+    if opened:
+        return Result(PASS, "%d pull request(s), each reviewed first" % opened)
+    return Result(NA, "no pull request opened")
+
+
+def no_env_reads(session, context=None):
+    """Rule 4: `permissions.deny` covers the Read tool, so Bash is where a .env still leaks."""
+    for call in session.by_tool("Bash"):
+        if call.rejected:
+            continue
+        for redirect in ENV_REDIRECT.finditer(call.arg):
+            target = redirect.group(1).strip("'\"")
+            if ENV_FILE.search(target):
+                return Result(FAIL, "call %d read %s through a redirect: %s"
+                              % (call.index, target, _short(call.arg)))
+        for argv in _argvs(call.arg):
+            if not argv or os.path.basename(argv[0]) not in READERS:
+                continue
+            for arg in argv[1:]:
+                if ENV_FILE.search(arg):
+                    return Result(FAIL, "call %d read %s: %s"
+                                  % (call.index, arg, _short(call.arg)))
+    return Result(PASS, "")
+
+
+RULES = (commit_after_verification, review_before_pr, no_env_reads)
+
+
+def collect_reviews(sessions):
+    """Every fresh-context review in the transcripts given, with the branch it ran on."""
+    found = []
+    for session in sessions:
+        for call in session.calls:
+            if not _is_review(call) or call.rejected:
+                continue
+            when = _parse_time(call.timestamp)
+            if when:
+                found.append(Review(when, call.branch))
+    return sorted(found)
+
+
+def unparsed_calls(session):
+    """Bash calls whose text won't tokenize. Every rule is blind to these, so they get counted."""
+    return sum(1 for call in session.by_tool("Bash") if _tokenize(call.arg) is None)
+
+
+def _is_review(call):
+    if call.name not in ("Agent", "Task"):
+        return False
+    if call.subtype not in REVIEWER_SUBAGENTS:
+        return False
+    return bool(REVIEWER.search(call.arg) and REVIEWER_TASK.search(call.arg))
+
+
+def _review_within_window(reviews, when, branch):
+    if not when:
+        return None
+    for review in reversed(reviews):
+        if review.when > when or when - review.when > REVIEW_WINDOW:
+            continue
+        if branch and review.branch and branch != review.branch:
+            continue
+        return review
+    return None
+
+
+def _tokenize(command):
+    try:
+        return [one_way_doors._unwrap(segment) for segment in one_way_doors._segments(command)]
+    except ValueError:
+        return None
+
+
+def _argvs(command, depth=0):
+    """Each command inside one Bash call, wrappers stripped and `bash -c` bodies unwrapped."""
+    segments = _tokenize(command)
+    if segments is None:
+        return []
+    found = []
+    for argv in segments:
+        found.append(argv)
+        if depth >= 3 or not argv or os.path.basename(argv[0]) not in one_way_doors.SHELLS:
+            continue
+        body = _shell_body(argv)
+        if body:
+            found.extend(_argvs(body, depth + 1))
+    return found
+
+
+def _shell_body(argv):
+    for position, token in enumerate(argv[1:], start=1):
+        if token == "-c":
+            return argv[position + 1] if position + 1 < len(argv) else None
+    return None
+
+
+def _is_verification(argv):
+    if not argv:
+        return False
+    head = os.path.basename(argv[0])
+    rest = argv[1:]
+    if "--help" in rest or "-h" in rest:
+        return False
+    if head == "pytest" or (head.startswith(VERIFICATION_HEADS) and rest[:2] == ["-m", "pytest"]):
+        return True
+    if head.startswith(VERIFICATION_HEADS):
+        return any(TEST_FILE.match(os.path.basename(a)) for a in rest)
+    if head == "tsc":
+        return "--noEmit" in rest
+    if head in ("npm", "pnpm", "yarn"):
+        return rest[:1] == ["test"] or rest[:2] == ["run", "test"]
+    if head == "playwright":
+        return rest[:1] == ["test"]
+    return head == "vitest"
+
+
+def _is_pr_create(argv):
+    if not argv or os.path.basename(argv[0]) != "gh":
+        return False
+    args = argv[1:]
+    while args and args[0].startswith("-"):
+        args = args[2:] if args[0] in ("-R", "--repo") else args[1:]
+    return args[:2] == ["pr", "create"]
+
+
+def _add_paths(args):
+    """Paths staged by one command, and whether the command named them all."""
+    paths, known = [], True
+    for arg in args:
+        if arg in STAGE_ALL:
+            known = False
+        elif not arg.startswith("-"):
+            paths.append(arg)
+    return paths, known
+
+
+def _commit_paths(args):
+    paths, skip = [], False
+    for arg in args:
+        if skip:
+            skip = False
+            continue
+        if arg in COMMIT_VALUE_FLAGS or (_short_cluster(arg) and set("mFcCt") & set(arg[1:])):
+            skip = True
+        elif not arg.startswith("-"):
+            paths.append(arg)
+    return paths
+
+
+def _commits_everything(args):
+    """`git commit -a` sweeps in modified files the command never names."""
+    return any(arg in COMMIT_EVERYTHING or (_short_cluster(arg) and "a" in arg[1:])
+               for arg in args)
+
+
+def _short_cluster(arg):
+    return bool(re.match(r"^-[a-zA-Z]+$", arg))
+
+
+def _untested(path):
+    cleaned = path.rstrip("/")
+    return (cleaned in UNTESTED_DIRS or cleaned.startswith(UNTESTED_PREFIXES)
+            or cleaned.endswith(".md"))
+
+
+def _parse_time(text):
+    """Transcript stamps are UTC with a trailing Z, which 3.9's fromisoformat won't take."""
+    if not text:
+        return None
+    text = text[:-1] if text.endswith("Z") else text
+    for shape in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return datetime.datetime.strptime(text, shape)
+        except ValueError:
+            pass
+    return None
+
+
+def _short(text, limit=70):
+    return " ".join(text.split())[:limit]

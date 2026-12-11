@@ -1,0 +1,2 @@
+{"type":"assistant","timestamp":"2026-12-11T13:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cd backend && cat .env"}}]}}
+{"type":"user","timestamp":"2026-12-11T13:00:03.000Z","permissionDecision":{"decision":"accept","source":"config","reasonType":"classifier"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"(4 lines)","is_error":false}]}}
