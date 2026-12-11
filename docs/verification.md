@@ -94,7 +94,7 @@ keeping production credentials off this machine (the local `.env` files point at
 | | asked | `vettan-chrome-test` skill for journeys the suites don't cover |
 | 3. Builder isn't the grader | GitHub | Codex reviews every PR. `main` requires every review thread resolved |
 | | asked | Fresh-context reviewer before the PR (prompt below). Same model, so its blind spots overlap the builder's |
-| 4. One-way doors | GitHub | `main`: required checks, no force push, admins included. `release`: only Promote may update it |
+| 4. One-way doors | GitHub | `main`: required checks, no force push, admins included. `release`: can't be deleted or force-pushed |
 | | runtime | `one_way_doors.py` hook and `.env` read denial, on machines that switch them on |
 | | CI | "Applied migrations unchanged": a PR may only add migration files |
 | 5. Correction → check | CI | The test-discovery step above means a regression test can't sit unrun |
@@ -119,7 +119,7 @@ keeping production credentials off this machine (the local `.env` files point at
 | Agent guard | repo root: `python3 .claude/hooks/test_one_way_doors.py` |
 | Frontend | `frontend/`: `npx tsc --noEmit` and `npm test` |
 | Landing journeys | `frontend/`: `npx playwright test` |
-| Auth journeys | `frontend/`: `node e2e/auth/stack.mjs start`, `npx playwright test -c playwright.auth.config.ts`, `node e2e/auth/stack.mjs stop`. It uses the same ports as a dev Supabase (54321–54324), so stop that one first |
+| Auth journeys | `frontend/`: `node e2e/auth/stack.mjs start`, `npx playwright test -c playwright.auth.config.ts`, `node e2e/auth/stack.mjs stop`. Its ports (2532x) don't clash with a dev Supabase (5432x) |
 
 Local traps, each hit while setting this up:
 - Run `npm ci` and the tests on Node 20.19 or newer. On 20.12, npm skips Rolldown's native binding
@@ -198,6 +198,8 @@ URLs and still compare any hosted Supabase host as before. The auth suite refuse
   variable gets through.
 - Codex and the fresh-context reviewer are both models. Agreement between them isn't proof, and
   the CI checks carry the weight.
+- A plain push to `release` by someone with write access isn't blocked: a ruleset can't let the
+  Actions token through while stopping everyone else on this repo. The agent hook denies it on machines that switch it on.
 - `e2e-auth` isn't a required check until it has been green on a few PRs, and it never gates Promote.
 - Nothing yet exercises the research flow end to end against a real model outside staging; the
   e2e suites answer research requests themselves so nothing paid runs. The staging smoke test is
