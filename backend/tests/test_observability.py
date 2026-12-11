@@ -69,6 +69,8 @@ event = {
         {"category": "log", "message": f"REQUEST: {MARKER}"},
         {"category": "httplib", "data": {"url": f"https://db.example.com/rest/v1/s?title=ilike.{MARKER}",
                                          "http.query": f"title=ilike.{MARKER}"}},
+        {"category": "httplib", "data": {"url.full": f"https://api.tavily.com/search?q={MARKER}#{MARKER}",
+                                         "url.query": f"q={MARKER}", "url.fragment": MARKER}},
     ]},
     "spans": [{"description": f"GET https://db.example.com/rest/v1/s?q={MARKER}",
                "data": {"url": f"https://db.example.com/rest/v1/s?q={MARKER}"}}],
@@ -85,6 +87,20 @@ check("log breadcrumbs are dropped", all(c.get("category") != "log" for c in scr
 check("http breadcrumb keeps its path",
       scrubbed["breadcrumbs"]["values"][0]["data"]["url"] == "https://db.example.com/rest/v1/s")
 check("span keeps method and path", scrubbed["spans"][0]["description"] == "GET https://db.example.com/rest/v1/s")
+span = observability.scrub_span({
+    "name": f"GET https://db.example.com/rest/v1/s?q={MARKER}#{MARKER}",
+    "attributes": {"url.full": f"https://db.example.com/rest/v1/s?q={MARKER}#{MARKER}",
+                   "url.query": f"q={MARKER}", "url.fragment": MARKER, "http.request.method": "GET"},
+})
+check("streamed span keeps no query or fragment", MARKER not in json.dumps(span), json.dumps(span))
+check("streamed span keeps method and path", span["name"] == "GET https://db.example.com/rest/v1/s"
+      and span["attributes"]["url.full"] == "https://db.example.com/rest/v1/s")
+for url in (f"http://[?q={MARKER}/x", f"GET http://[::1/x?q={MARKER}", f"https://a\uff03b/x?q={MARKER}"):
+    try:
+        bad = json.dumps(observability.scrub_span({"name": url, "attributes": {"url.full": url}}))
+        check(f"malformed URL is scrubbed, not raised: {url[:16]}", MARKER not in bad, bad)
+    except Exception as e:
+        check(f"malformed URL is scrubbed, not raised: {url[:16]}", False, repr(e))
 check("hash_user is stable and not the raw id",
       observability.hash_user(ALICE) == observability.hash_user(ALICE) and ALICE not in observability.hash_user(ALICE))
 
@@ -103,10 +119,14 @@ class Capture(Transport):
     def items(self, kind):
         return [i.payload.json for e in self.envelopes for i in e.items if i.type == kind]
 
+    def spans(self):
+        return [s for batch in self.items("span") for s in batch["items"]]
+
 
 os.environ["SENTRY_DSN"] = "https://public@o0.ingest.sentry.io/0"
 os.environ["SENTRY_TRACES_SAMPLE_RATE"] = "1.0"
 
+import httpx  # noqa: E402
 import main  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -144,16 +164,29 @@ if events:
     check("event is tagged with the hashed user", ev.get("user") == {"id": observability.hash_user(ALICE)})
     check("event has the route", ev["request"]["url"].endswith("/api/history"))
 
-check("the request was traced", len(transport.items("transaction")) == 1)
-everything = json.dumps(events + transport.items("transaction"))
+sent_types = {i.type for e in transport.envelopes for i in e.items}
+check(f"only known item types are sent -> {sorted(sent_types)}",
+      sent_types <= {"event", "span", "sessions", "client_report"})
+segments = [s["name"] for s in transport.spans() if s["is_segment"]]
+check(f"the request was traced -> {segments}", segments == ["/api/history"])
+everything = json.dumps(events + transport.spans())
 check("no marker in anything sent", MARKER not in everything)
 check("no client IP in anything sent", CLIENT_IP not in everything)
 check("no raw user id in anything sent", ALICE not in everything)
 
 transport.envelopes.clear()
+outgoing = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=[])))
+with sentry_sdk.start_span(name="outgoing"):
+    outgoing.get(f"https://db.example.com/rest/v1/s?title=ilike.{MARKER}#{MARKER}")
+sentry_sdk.flush()
+sent = json.dumps(transport.spans())
+check("an outgoing call is traced", "https://db.example.com/rest/v1/s" in sent, sent)
+check("its query and fragment are not sent", MARKER not in sent, sent)
+
+transport.envelopes.clear()
 r = client.get("/health")
 sentry_sdk.flush()
-check(f"/health is not traced -> {len(transport.items('transaction'))}", transport.items("transaction") == [])
+check(f"/health is not traced -> {len(transport.spans())}", transport.spans() == [])
 
 transport.envelopes.clear()
 main.spend_guard._alerted_day = None

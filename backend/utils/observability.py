@@ -52,7 +52,10 @@ def hash_user(user_id: Optional[str]) -> Optional[str]:
 def _strip_query(url: Any) -> Any:
     if not isinstance(url, str) or ("?" not in url and "#" not in url):
         return url
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url.split("?", 1)[0].split("#", 1)[0]
     return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
 
 
@@ -71,10 +74,11 @@ def _scrub_request(request: Dict[str, Any]) -> None:
 def _scrub_data(data: Any) -> None:
     if not isinstance(data, dict):
         return
-    data.pop("http.query", None)
-    data.pop("http.fragment", None)
-    if "url" in data:
-        data["url"] = _strip_query(data["url"])
+    for key in ("http.query", "http.fragment", "url.query", "url.fragment"):
+        data.pop(key, None)
+    for key in ("url", "url.full"):
+        if key in data:
+            data[key] = _strip_query(data[key])
 
 
 def _scrub_description(description: Any) -> Any:
@@ -116,6 +120,13 @@ def scrub_event(event: Dict[str, Any], hint: Any = None) -> Dict[str, Any]:
     return event
 
 
+def scrub_span(span: Dict[str, Any], hint: Any = None) -> Dict[str, Any]:
+    # If this raises, the SDK sends the original span unscrubbed.
+    span["name"] = _scrub_description(span.get("name"))
+    _scrub_data(span.get("attributes"))
+    return span
+
+
 def _traces_sampler(context: Dict[str, Any]) -> float:
     if context.get("parent_sampled") is not None:
         return float(context["parent_sampled"])
@@ -142,8 +153,17 @@ def init_sentry() -> bool:
         dsn=dsn,
         environment=os.getenv("SENTRY_ENVIRONMENT", "").strip() or "production",
         release=(os.getenv("SENTRY_RELEASE") or os.getenv("RENDER_GIT_COMMIT") or "").strip() or None,
-        send_default_pii=False,
-        include_local_variables=False,
+        # 3.x collects all of these by default.
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "http_headers": {"request": {"mode": "denylist", "terms": sorted(_DROP_HEADERS)}},
+            "http_bodies": [],
+            "url_query_params": {"mode": "off"},
+            "gen_ai": {"inputs": False, "outputs": False},
+            "database_query_data": False,
+            "stack_frame_variables": False,
+        },
         max_request_body_size="never",
         auto_enabling_integrations=False,
         # Endpoints capture() the cause themselves; reporting the 500 as well
@@ -156,7 +176,7 @@ def init_sentry() -> bool:
         disabled_integrations=[LoggingIntegration],
         traces_sampler=_traces_sampler,
         before_send=scrub_event,
-        before_send_transaction=scrub_event,
+        before_send_span=scrub_span,
         before_breadcrumb=scrub_breadcrumb,
     )
     _enabled = True

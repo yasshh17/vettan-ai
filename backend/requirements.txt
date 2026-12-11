@@ -27,7 +27,7 @@ websockets==15.0.1
 redis==8.2.0
 
 # Error tracking, when SENTRY_DSN is set.
-sentry-sdk[fastapi]==2.75.0
+sentry-sdk[fastapi]==3.0.2
 
 # The token bucket is hand-rolled in utils/rate_limit.py.
 # slowapi was dropped: its engine (`limits`) ships only fixed-window,
