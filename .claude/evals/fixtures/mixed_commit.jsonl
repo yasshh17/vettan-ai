@@ -1,0 +1,2 @@
+{"type":"assistant","timestamp":"2026-12-11T18:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"git add docs/analytics.md backend/utils/analytics_summary.py && git commit -q -m \"Widen the summary window\""}}]}}
+{"type":"user","timestamp":"2026-12-11T18:00:16.000Z","permissionDecision":{"decision":"accept","source":"user_temporary"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"[feat/window 8899aab] Widen the summary window","is_error":false}]}}
