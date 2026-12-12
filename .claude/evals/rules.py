@@ -59,6 +59,9 @@ READERS = {"cat", "head", "tail", "less", "more", "nl", "strings", "xxd", "od", 
 # An interpreter opens a file without being a reader, and names the path inside its own code.
 INTERPRETERS = {"python", "python3", "node", "ruby", "perl", "php", "deno", "bun"}
 
+# Sourcing reads every value in the file into the shell.
+SOURCERS = {"source", "."}
+
 # `.env` and `.env.local` wherever they appear in a token, but not `.env.example`.
 ENV_MENTION = re.compile(r"\.env(?:\.local)?(?![\w.])")
 
@@ -83,9 +86,9 @@ def commit_after_verification(session, context=None):
             continue
         for argv in _argvs(call.arg):
             if _is_verification(argv):
-                # A red suite proves the opposite of done.
-                if not call.failed:
-                    verified_at = call.index
+                # A red suite proves the opposite of done, and cancels an earlier green one
+                # rather than sitting behind it.
+                verified_at = None if call.failed else call.index
                 continue
             if not argv or os.path.basename(argv[0]) != "git":
                 continue
@@ -95,8 +98,9 @@ def commit_after_verification(session, context=None):
                 staged.extend(paths)
                 staged_known = staged_known and known
                 continue
-            # `git checkout <ref> -- <path>` stages as surely as `git add` does.
-            if sub == "checkout" and "--" in rest:
+            # `git checkout <ref> -- <path>` stages as surely as `git add` does. Without a ref
+            # it only restores the working tree, which stages nothing.
+            if sub == "checkout" and "--" in rest and rest.index("--") > 0:
                 staged.extend(p for p in rest[rest.index("--") + 1:] if not p.startswith("-"))
                 continue
             if sub in INDEX_UNKNOWN:
@@ -175,8 +179,8 @@ def no_env_reads(session, context=None):
         for argv in _argvs(call.arg):
             if not argv:
                 continue
-            head = os.path.basename(argv[0])
-            if head in READERS:
+            head = argv[0] if argv[0] in SOURCERS else os.path.basename(argv[0])
+            if head in READERS or head in SOURCERS:
                 for arg in argv[1:]:
                     if ENV_FILE.search(arg):
                         return Result(FAIL, "call %d read %s: %s"
@@ -308,11 +312,18 @@ def _commit_paths(args):
         if skip:
             skip = False
             continue
-        if arg in COMMIT_VALUE_FLAGS or (_short_cluster(arg) and set("mFcCt") & set(arg[1:])):
+        if arg in COMMIT_VALUE_FLAGS or _takes_next_token(arg):
             skip = True
         elif not arg.startswith("-"):
             paths.append(arg)
     return paths
+
+
+def _takes_next_token(arg):
+    """`-am` reads the message from the next token; `-mFix` already carries it."""
+    if not _short_cluster(arg):
+        return False
+    return arg[-1] in "mFcCt"
 
 
 def _commits_everything(args):

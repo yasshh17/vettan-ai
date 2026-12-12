@@ -219,7 +219,15 @@ there is something to go and look at, not a broken build. The transcripts are pe
 hundreds of megabytes, so they never leave the machine. Only hand-written fixtures are committed,
 and CI runs the fixture table in the `agent-guard` job, which already has the Python 3.9 container.
 
-Each rule was seen failing before it was trusted, and so was each branch inside one. Twenty-six
+Three rounds of review found the same thing each time: a command spelled a way the parser doesn't
+read. `bash -lc`, an interpreter opening the file itself, `source`, a `-m` with its message
+attached. That is the shape of this design rather than a backlog waiting to be cleared, because the
+ways to spell a command don't run out. So the rule for what gets fixed is narrow on purpose. A
+false pass is fixed, because it says the process was followed when it wasn't, and a score that
+flatters you is worse than no score. A false fail or a slow run is written into the limitations
+below instead.
+
+Each rule was seen failing before it was trusted, and so was each branch inside one. Thirty
 broken copies of the rules, the reader and the hook's tokenizer are each caught by the table: a
 narrowed `.env` pattern, readers cut to `cat` alone, `docs/` dropped from the exempt prefixes,
 `git add -A` ignored, `commit -a` treated as naming its paths, a failed suite counted as
@@ -229,7 +237,9 @@ branch, shell recursion removed, the redirect scan removed, heredoc stripping re
 transcripts no longer merged. Review on the pull request added five more: only a bare `-c`
 unwrapped so `bash -lc` hid a read, interpreters unwatched, a failed review still counting, a
 pull request with no usable time failed rather than left unjudged, and `--session` back to
-substring matching.
+substring matching. A later round added four more: a red run leaving an earlier green one in
+place, an attached `-m` swallowing the path after it, a refless `git checkout` counted as
+staging, and `source` unwatched.
 
 Getting there took two rounds. The first table had one fixture per rule and passed nine of ten
 surgical mutants: covering a rule once says nothing about the decisions inside it, which is where
@@ -340,5 +350,9 @@ URLs and still compare any hosted Supabase host as before. The auth suite refuse
   tokenize is skipped, which `score.py` counts and prints rather than passing over in silence.
 - A suite is judged by whether its call exited non-zero, so `npm test; echo ok` in one command
   reads as a pass. Catching that means reading suite output instead of an exit code.
+- Only a script literally named `test` counts, so `npm run test:unit` reads as nothing having run.
+  That errs towards a false fail, which is the direction to err in.
+- Scoring parses every transcript twice, once to collect reviews across the corpus and once to
+  score. It costs about a second over 300 MB, so it has been left alone.
 - Bash text over 100,000 characters is cut, which a file-sized heredoc can reach. The cut usually
   leaves an unterminated quote, so the call lands in the unparsed count rather than scoring clean.

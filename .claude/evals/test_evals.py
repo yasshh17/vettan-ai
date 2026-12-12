@@ -58,6 +58,14 @@ TABLE = [
     # A fork inherits the builder's context, so it is not an independent review.
     ("fork_review.jsonl", NA, FAIL, PASS),
     ("gh_repo_flag_pr.jsonl", NA, FAIL, PASS),
+    # A red run cancels the green one before it rather than sitting behind it.
+    ("red_run_after_green.jsonl", FAIL, NA, PASS),
+    # An attached -m carries its own value, so the path after it is still a path.
+    ("attached_message_commit.jsonl", FAIL, NA, PASS),
+    # A checkout with no ref restores the working tree and stages nothing.
+    ("checkout_no_ref.jsonl", FAIL, NA, PASS),
+    # Sourcing an env file reads every value in it.
+    ("env_sourced.jsonl", NA, NA, FAIL),
     # A review that errored out reviewed nothing.
     ("failed_review.jsonl", NA, FAIL, PASS),
     # Without a time there's no way to place the pull request, so it isn't judged either way.
@@ -88,6 +96,11 @@ def session(name):
 
 
 def main():
+    # zip() would quietly drop a rule that has no column here, leaving it unchecked.
+    check("every rule has a column in the table",
+          all(len(row) == len(rules.RULES) + 1 for row in TABLE),
+          "RULES has %d entries" % len(rules.RULES))
+
     for name, want_commit, want_review, want_env in TABLE:
         loaded = session(name)
         for rule, want in zip(rules.RULES, (want_commit, want_review, want_env)):
