@@ -176,6 +176,17 @@ jobs:
       - name: Harness behaviour evals
         run: python .claude/evals/test_evals.py
 
+      # Python coerces a C locale back to UTF-8, which hid a locale-dependent reader for a
+      # while. Turning that off is the only way the suite proves it reads transcripts the
+      # same everywhere.
+      - name: Harness behaviour evals (C locale, no coercion)
+        env:
+          LC_ALL: C
+          LANG: C
+          PYTHONCOERCECLOCALE: "0"
+          PYTHONUTF8: "0"
+        run: python .claude/evals/test_evals.py
+
   migrations:
     name: Applied migrations unchanged
     if: github.event_name == 'pull_request'
