@@ -176,6 +176,11 @@ def main():
     check("collect_reviews ignores a fork",
           len(rules.collect_reviews([session("fork_review.jsonl")])) == 0)
 
+    # Transcripts are UTF-8. Decoding by locale instead would mangle this on a C-locale machine.
+    multibyte = session("non_ascii_command.jsonl")
+    check("non-ASCII command text survives decoding",
+          "caf\u00e9 \u2014 na\u00efve" in multibyte.calls[0].arg, ascii(multibyte.calls[0].arg[:40]))
+
     check("a decision that isn't a dict doesn't crash the rejection check",
           trace.ToolCall("Bash", "ls", None, "x", None, None).rejected is False)
     odd = trace.ToolCall("Bash", "ls", None, "x", None, None)

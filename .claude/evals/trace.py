@@ -126,7 +126,8 @@ def _tool_call(block, record):
 
 
 def _lines(path):
-    handle = open(path, "r", errors="replace")
+    # Transcripts are UTF-8. Without saying so, a C-locale machine decodes them as ASCII.
+    handle = open(path, "r", encoding="utf-8", errors="replace")
     try:
         for line in handle:
             yield line
