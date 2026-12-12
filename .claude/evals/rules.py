@@ -131,29 +131,26 @@ def commit_after_verification(session, context=None):
 
 def review_before_pr(session, context=None):
     """Rule 3, the builder isn't the grader: a fresh reviewer runs before each PR is opened."""
-    elsewhere = sorted(context.reviews) if context else []
-    pending, opened, first_failure = [], 0, None
+    # A review in this session gets the same window and branch check as one from any other.
+    reviews = list(context.reviews) if context else []
+    reviews.extend(collect_reviews([session]))
+    reviews.sort(key=lambda review: review.when)
+    used, opened, first_failure = set(), 0, None
     for call in session.calls:
-        if call.rejected:
-            continue
-        if _is_review(call):
-            pending.append(call)
-            continue
-        if call.name != "Bash":
+        if call.rejected or call.name != "Bash":
             continue
         for argv in _argvs(call.arg):
             if not _is_pr_create(argv):
-                continue
-            if pending:
-                pending.pop()
-                opened += 1
                 continue
             when = _parse_time(call.timestamp)
             # No usable time means the pull request can't be placed against any review, so it
             # isn't judged in either direction.
             if when is None:
                 continue
-            if _review_within_window(elsewhere, when, call.branch):
+            found = _review_within_window(reviews, when, call.branch, used)
+            if found is not None:
+                # One review covers one pull request.
+                used.add(found)
                 opened += 1
                 continue
             if first_failure is None:
@@ -223,15 +220,19 @@ def _is_review(call):
     return bool(REVIEWER.search(call.arg) and REVIEWER_TASK.search(call.arg))
 
 
-def _review_within_window(reviews, when, branch):
+def _review_within_window(reviews, when, branch, used=()):
+    """The position of the latest unused review covering `when`, newest first."""
     if not when:
         return None
-    for review in reversed(reviews):
+    for position in range(len(reviews) - 1, -1, -1):
+        if position in used:
+            continue
+        review = reviews[position]
         if review.when > when or when - review.when > REVIEW_WINDOW:
             continue
         if branch and review.branch and branch != review.branch:
             continue
-        return review
+        return position
     return None
 
 

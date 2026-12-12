@@ -68,6 +68,10 @@ TABLE = [
     ("env_sourced.jsonl", NA, NA, FAIL),
     # A review that errored out reviewed nothing.
     ("failed_review.jsonl", NA, FAIL, PASS),
+    # A review in the same session gets the same window as one from any other session.
+    ("stale_in_session_review.jsonl", NA, FAIL, PASS),
+    # One review covers one pull request, not every pull request that follows it.
+    ("two_prs_one_review.jsonl", NA, FAIL, PASS),
     # Without a time there's no way to place the pull request, so it isn't judged either way.
     ("pr_without_timestamp.jsonl", NA, NA, PASS),
     # Readers other than cat, a directory prefix, the .local suffix, a redirect and a subshell.

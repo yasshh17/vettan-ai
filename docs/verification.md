@@ -227,7 +227,7 @@ false pass is fixed, because it says the process was followed when it wasn't, an
 flatters you is worse than no score. A false fail or a slow run is written into the limitations
 below instead.
 
-Each rule was seen failing before it was trusted, and so was each branch inside one. Thirty
+Each rule was seen failing before it was trusted, and so was each branch inside one. Thirty-two
 broken copies of the rules, the reader and the hook's tokenizer are each caught by the table: a
 narrowed `.env` pattern, readers cut to `cat` alone, `docs/` dropped from the exempt prefixes,
 `git add -A` ignored, `commit -a` treated as naming its paths, a failed suite counted as
@@ -239,7 +239,10 @@ unwrapped so `bash -lc` hid a read, interpreters unwatched, a failed review stil
 pull request with no usable time failed rather than left unjudged, and `--session` back to
 substring matching. A later round added four more: a red run leaving an earlier green one in
 place, an attached `-m` swallowing the path after it, a refless `git checkout` counted as
-staging, and `source` unwatched.
+staging, and `source` unwatched. A last one closed the gap between a review in the
+session being scored, which was accepted whenever it ran, and a review from any other
+session, which had to fall inside the window and match the branch. Both go through the same
+check now, and one review covers one pull request rather than every one that follows it.
 
 Getting there took two rounds. The first table had one fixture per rule and passed nine of ten
 surgical mutants: covering a rule once says nothing about the decisions inside it, which is where
