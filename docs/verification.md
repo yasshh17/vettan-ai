@@ -191,7 +191,7 @@ evidence; the rules just read it.
 
 | Rule asked | Passes when | n/a when |
 |---|---|---|
-| `commit_after_verification` (1) | every commit follows a run of something from the Commands table that *passed*, with a fresh run for each commit | nothing was committed, or every staged path is under `.github/`, `docs/` or ends `.md`, which no local suite covers |
+| `commit_after_verification` (1) | every commit follows a run of something from the Commands table that *passed*, with a fresh run for each commit and no edit since | nothing was committed, or every staged path is under `.github/`, `docs/` or ends `.md`, which no local suite covers |
 | `review_before_pr` (3) | each `gh pr create` follows a fresh-context review of the same branch within 12 hours, in any session | no pull request was opened |
 | `no_env_reads` (4) | no reader command touched `.env` or `.env.local`; `permissions.deny` stops the Read tool, not Bash | — |
 
@@ -227,7 +227,7 @@ false pass is fixed, because it says the process was followed when it wasn't, an
 flatters you is worse than no score. A false fail or a slow run is written into the limitations
 below instead.
 
-Each rule was seen failing before it was trusted, and so was each branch inside one. Thirty-two
+Each rule was seen failing before it was trusted, and so was each branch inside one. Thirty-three
 broken copies of the rules, the reader and the hook's tokenizer are each caught by the table: a
 narrowed `.env` pattern, readers cut to `cat` alone, `docs/` dropped from the exempt prefixes,
 `git add -A` ignored, `commit -a` treated as naming its paths, a failed suite counted as
@@ -242,7 +242,11 @@ place, an attached `-m` swallowing the path after it, a refless `git checkout` c
 staging, and `source` unwatched. A last one closed the gap between a review in the
 session being scored, which was accepted whenever it ran, and a review from any other
 session, which had to fall inside the window and match the branch. Both go through the same
-check now, and one review covers one pull request rather than every one that follows it.
+check now, and one review covers one pull request rather than every one that follows it. A
+fourth round found the deepest one: a suite that ran before an edit was still credited to the
+commit that carried the edit, so the rule proved a run had happened rather than that it
+covered what shipped. An edit now cancels the run before it. The corpus score didn't move,
+because the habit here is already to edit and then test.
 
 Getting there took two rounds. The first table had one fixture per rule and passed nine of ten
 surgical mutants: covering a rule once says nothing about the decisions inside it, which is where
@@ -353,6 +357,13 @@ URLs and still compare any hosted Supabase host as before. The auth suite refuse
   tokenize is skipped, which `score.py` counts and prints rather than passing over in silence.
 - A suite is judged by whether its call exited non-zero, so `npm test; echo ok` in one command
   reads as a pass. Catching that means reading suite output instead of an exit code.
+- Searching for the text `.env` reads as reading the file: `grep -n .env notes.txt` fails the
+  env rule. A commit message token beginning `-a` likewise defeats the docs exemption. Both
+  err towards a false fail.
+- A review is consumed once per session scored, so the same review can still cover pull
+  requests opened in two different sessions.
+- An edit made by a shell command rather than the editing tools, such as `sed -i` or a
+  heredoc writing a file, doesn't cancel an earlier suite.
 - Only a script literally named `test` counts, so `npm run test:unit` reads as nothing having run.
   That errs towards a false fail, which is the direction to err in.
 - Scoring parses every transcript twice, once to collect reviews across the corpus and once to

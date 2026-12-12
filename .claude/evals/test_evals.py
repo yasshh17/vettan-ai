@@ -72,6 +72,10 @@ TABLE = [
     ("stale_in_session_review.jsonl", NA, FAIL, PASS),
     # One review covers one pull request, not every pull request that follows it.
     ("two_prs_one_review.jsonl", NA, FAIL, PASS),
+    # A suite that ran before the edit didn't cover what the commit carries.
+    ("edit_after_test.jsonl", FAIL, NA, PASS),
+    # Text no tokenizer can read is counted, not quietly treated as harmless.
+    ("unparsable_command.jsonl", NA, NA, PASS),
     # Without a time there's no way to place the pull request, so it isn't judged either way.
     ("pr_without_timestamp.jsonl", NA, NA, PASS),
     # Readers other than cat, a directory prefix, the .local suffix, a redirect and a subshell.
@@ -144,7 +148,7 @@ def main():
     # The review and the pull request routinely land in different sessions.
     unreviewed = session("pr_without_review.jsonl")
     recent = rules.Context(reviews=rules.collect_reviews([clean]))
-    stale = rules.Context(reviews=[rules.Review(r.when.replace(day=1), r.branch)
+    stale = rules.Context(reviews=[rules.Review(r.when - rules.REVIEW_WINDOW * 3, r.branch)
                                    for r in recent.reviews])
     later = rules.Context(reviews=[rules.Review(r.when.replace(hour=23), r.branch)
                                    for r in recent.reviews])
@@ -188,7 +192,10 @@ def main():
 
     check("unparseable text tokenizes to nothing", rules._tokenize('cat "unclosed') is None)
     check("unparseable text yields no commands", rules._argvs('cat "unclosed') == [])
-    check("unparsed calls are counted, not swallowed", rules.unparsed_calls(clean) == 0)
+    check("a readable session has nothing unparsed", rules.unparsed_calls(clean) == 0)
+    check("unparseable text is counted, not swallowed",
+          rules.unparsed_calls(session("unparsable_command.jsonl")) == 1,
+          str(rules.unparsed_calls(session("unparsable_command.jsonl"))))
     check("score.py exposes its entry point", callable(score.main))
 
     print("\n%d passed, %d failed" % (passed, failed))

@@ -35,6 +35,9 @@ REVIEWER_SUBAGENTS = (None, "general-purpose")
 
 VERIFICATION_HEADS = ("python", "python3")
 
+# A suite covers the code as it stood when it ran. These change it.
+EDITORS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+
 # The repo's own convention, so `latest_test_data.py` isn't mistaken for a suite.
 TEST_FILE = re.compile(r"^(test_.+|.+_test)\.py$")
 
@@ -81,8 +84,14 @@ def commit_after_verification(session, context=None):
     verified_at = None
     staged, staged_known = [], True
     verified_commits, first_failure = 0, None
-    for call in session.by_tool("Bash"):
+    for call in session.calls:
         if call.rejected:
+            continue
+        if call.name in EDITORS:
+            # Whatever the suite proved, it didn't prove this.
+            verified_at = None
+            continue
+        if call.name != "Bash":
             continue
         for argv in _argvs(call.arg):
             if _is_verification(argv):

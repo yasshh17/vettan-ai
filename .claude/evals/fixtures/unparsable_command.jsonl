@@ -1,0 +1,2 @@
+{"type":"assistant","timestamp":"2026-12-11T13:30:00.000Z","gitBranch":"feat/example","message":{"role":"assistant","content":[{"type":"tool_use","id":"t0","name":"Bash","input":{"command":"grep -rn \"unterminated backend/utils"}}]}}
+{"type":"user","timestamp":"2026-12-11T13:30:04.000Z","gitBranch":"feat/example","permissionDecision":{"decision":"accept","source":"config"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t0","content":"(output)","is_error":false}]}}
