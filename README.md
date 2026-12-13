@@ -6,10 +6,10 @@
 
 **Think deeper. Discover faster.**
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)](https://react.dev/)
-[![Next.js](https://img.shields.io/badge/Next.js-15.0+-000000?logo=next.js&logoColor=white)](https://nextjs.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.109-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Next.js](https://img.shields.io/badge/Next.js-16.5-000000?logo=next.js&logoColor=white)](https://nextjs.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776ab?logo=python&logoColor=white)](https://python.org/)
 [![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com/)
 [![License](https://img.shields.io/badge/license-MIT-purple.svg)](LICENSE)
@@ -27,6 +27,7 @@
 - [Architecture](#architecture)
 - [Tech Stack](#tech-stack)
 - [Getting Started](#getting-started)
+- [Detailed Installation](#detailed-installation)
 - [Usage Examples](#-usage-examples)
 - [API Documentation](#api-documentation)
 - [Implementation Notes](#-implementation-notes)
@@ -70,7 +71,7 @@ Vettan implements a **multi-step research pipeline** to:
 
 ### **Advanced Research Engine**
 - **Multi-source synthesis** - Searches several focused queries and synthesizes up to five ranked sources
-- **Source display** - Shows the selected source titles, domains, and URLs
+- **Source display** - Shows the domain and link of every source used for synthesis
 - **Follow-up conversations** - Uses recent stored messages to answer follow-up questions
 - **Exact-query caching** - Reuses a stored result when the normalized query matches
 - **Query decomposition** - Breaks complex queries into focused sub-questions
@@ -113,39 +114,52 @@ Vettan implements a **multi-step research pipeline** to:
 ```mermaid
 flowchart LR
     U(["<b>User</b><br/>browser"])
-    FE["<b>Next.js 15</b><br/>Vercel"]
+    FE["<b>Next.js 16</b><br/>Vercel"]
 
     subgraph API["FastAPI · Render"]
-        direction LR
+        direction TB
         G["<b>Request guards</b><br/>rate limits · JWT auth<br/>moderation · spend cap"]
         P["<b>Research pipeline</b><br/>decompose<br/>→ parallel search<br/>→ streamed synthesis"]
+        A["<b>Audio</b><br/>chunked TTS"]
+        OB["<b>Analytics · errors</b><br/>off the request path"]
         G -->|"allowed"| P
+        G -->|"allowed"| A
+        G -.->|"refusals"| OB
+        P -.-> OB
+        A -.-> OB
     end
 
     OAI["<b>OpenAI</b><br/>GPT-4o-mini · Moderation · TTS"]
     TAV["<b>Tavily</b><br/>web search"]
+    SEN["<b>Sentry</b><br/>errors only<br/>off without a DSN"]
     R[("<b>Redis</b><br/>shared rate limits")]
-    DB[("<b>Supabase Postgres</b><br/>auth · history · budgets<br/>row-level security")]
+    DB[("<b>Supabase Postgres</b><br/>auth · history · budgets<br/>analytics · row-level security")]
 
     U --> FE
     FE -->|"REST + SSE stream"| G
     G -.->|"rate-limit tokens"| R
     G -.->|"verify JWT · spend budget"| DB
-    G -.->|"moderation · speech"| OAI
+    G -.->|"moderate in and out"| OAI
     P -->|"decompose · synthesize"| OAI
     P -->|"parallel search"| TAV
+    A -->|"speech"| OAI
     P -->|"save session"| DB
+    OB -.->|"consent-gated events"| DB
+    OB -.->|"error reports"| SEN
+    FE -.->|"browser errors"| SEN
 
     classDef fe fill:#7c3aed,stroke:#5b21b6,color:#ffffff
     classDef guard fill:#d97706,stroke:#92400e,color:#ffffff
     classDef core fill:#4f46e5,stroke:#3730a3,color:#ffffff
+    classDef side fill:#475569,stroke:#1e293b,color:#ffffff
     classDef ext fill:#0891b2,stroke:#155e75,color:#ffffff
     classDef store fill:#059669,stroke:#065f46,color:#ffffff
     classDef layer fill:transparent,stroke:#64748b,stroke-dasharray:4 3
     class U,FE fe
     class G guard
-    class P core
-    class OAI,TAV ext
+    class P,A core
+    class OB side
+    class OAI,TAV,SEN ext
     class R,DB store
     class API layer
 ```
@@ -214,12 +228,13 @@ sequenceDiagram
 | Cost | Atomic daily spend reservation per user and globally, refunded on failure | `backend/utils/spend_guard.py`, `supabase/migrations/0006_spend_guard.sql` |
 | Data | Row-level security; backend queries with the caller's JWT, never an unscoped client | `supabase/migrations/0003_enable_rls.sql`, `backend/database/` |
 | Detect | Refused requests (429, 401, moderation, spend cap, in-flight cap) and account deletions log a `[Security]` line. IPs are hashed and query text is never logged | `backend/utils/audit.py` |
-| CI | Type-check, security regression tests, isolation / rate-limit / spend / moderation tests, dependency audit, secret scan | `.github/workflows/ci.yml` |
+| CI | Type-check, security regression tests, isolation / rate-limit / spend / moderation tests, browser journeys, dependency audit, secret scan, and a check that no applied migration was edited | `.github/workflows/ci.yml`, `e2e-auth.yml` |
+| Agent | A PreToolUse hook denies production-level commands and asks before commits and pushes; past sessions are scored against the same rules | `.claude/hooks/one_way_doors.py`, `.claude/evals/`, [docs/verification.md](docs/verification.md) |
 
 ### Component Architecture
 ```
 vettan-ai/
-├── frontend/                        # Next.js 15 + React 19 + TypeScript (Vercel)
+├── frontend/                        # Next.js 16 + React 19 + TypeScript (Vercel)
 │   ├── src/
 │   │   ├── app/                     # App Router: landing, /app, auth, legal pages
 │   │   ├── components/
@@ -235,9 +250,12 @@ vettan-ai/
 │   │   │   ├── api.ts               # Backend API client
 │   │   │   ├── auth-fetch.ts        # Authenticated fetch (Bearer JWT, refusals)
 │   │   │   ├── research-stream.ts   # SSE stream consumer
-│   │   │   └── supabase/            # Browser, server and middleware clients
-│   │   ├── middleware.ts            # Session refresh + route protection
+│   │   │   └── supabase/            # Browser and server clients + updateSession
+│   │   ├── proxy.ts                 # Next 16 middleware: session refresh + route protection
+│   │   ├── instrumentation*.ts      # Sentry init (server and client)
 │   │   └── __tests__/               # Vitest: security + unit regression tests
+│   ├── e2e/                         # Playwright: landing journeys
+│   │   └── auth/                    # Real sign-up / sign-in against Supabase in Docker
 │   ├── vercel.json                  # Vercel build settings
 │   └── package.json
 │
@@ -256,7 +274,8 @@ vettan-ai/
 │   │   ├── spend_guard.py           # Daily per-user and global spend caps
 │   │   ├── citation_extractor.py    # Citation parsing
 │   │   └── token_tracker.py         # Token and cost accounting
-│   ├── tests/                       # Isolation, rate limit, spend, moderation tests
+│   ├── tests/                       # Standalone suites; every file needs a CI step
+│   ├── benchmarks/                  # run_benchmark.py over a fixed question set
 │   ├── requirements.txt
 │   ├── Dockerfile                   # Container image (CI builds it; Render still uses the Procfile)
 │   ├── .python-version
@@ -264,8 +283,19 @@ vettan-ai/
 │
 ├── docker-compose.yml               # Local backend + Redis
 │
-├── supabase/migrations/             # Schema, RLS, spend guard, profiles
-└── .github/workflows/ci.yml         # Type-check, tests, build, audit, secret scan
+├── docs/                            # Staging, verification, analytics, error tracking
+│
+├── .claude/
+│   ├── hooks/one_way_doors.py       # Denies production actions an agent might take
+│   └── evals/                       # Scores past sessions against the workflow rules
+│
+├── supabase/migrations/             # Schema, RLS, spend guard, profiles, analytics
+└── .github/workflows/
+    ├── ci.yml                       # Types, tests, build, audit, image, secret scan
+    ├── e2e-auth.yml                 # Auth journeys (own workflow: pulls Docker images)
+    ├── smoke.yml                    # One real question against staging after it deploys
+    ├── promote.yml                  # Fast-forwards release to main, if CI + smoke passed
+    └── purge-check.yml              # Analytics purge ran, keys match, no stuck erasure
 ```
 
 ### Data Flow
@@ -323,16 +353,17 @@ vettan-ai/
 ### Frontend Stack
 ```json
 {
-  "framework": "Next.js 15 (App Router with Server Components)",
+  "framework": "Next.js 16 (App Router with Server Components)",
   "runtime": "React 19 (Server & Client Components)",
-  "language": "TypeScript 5.0+ (strict mode enabled)",
+  "language": "TypeScript 7 (strict mode enabled)",
   "styling": "Tailwind CSS 4 (utility-first)",
   "components": "shadcn/ui + custom components",
   "state_management": "React Hooks + SWR (stale-while-revalidate)",
   "data_fetching": "SWR (client) + fetch (server)",
   "icons": "Lucide React",
-  "animations": "Tailwind transitions + CSS keyframes",
+  "animations": "CSS and Tailwind transitions + a hand-rolled Canvas2D engine (src/lib/constellation)",
   "fonts": "Geist Sans + Geist Mono",
+  "error_tracking": "@sentry/nextjs, off unless a DSN is set",
   "deployment": "Vercel (Edge Network, Global CDN)"
 }
 ```
@@ -340,7 +371,7 @@ vettan-ai/
 ### Backend Stack
 ```json
 {
-  "framework": "FastAPI 0.109",
+  "framework": "FastAPI 0.165",
   "language": "Python 3.12",
   "server": "Uvicorn (ASGI server with async support)",
   "research_pipeline": "Custom async decomposition, parallel search, ranking, and synthesis",
@@ -349,8 +380,10 @@ vettan-ai/
   "audio": "OpenAI Text-to-Speech (TTS)",
   "database": "Supabase (Managed PostgreSQL 15)",
   "database_client": "supabase-py",
-  "validation": "Pydantic 2.10",
+  "validation": "Pydantic 2.14",
   "environment": "python-dotenv",
+  "rate_limit_store": "Redis, when REDIS_URL is set; in-memory otherwise",
+  "error_tracking": "sentry-sdk 3, off unless a DSN is set",
   "deployment": "Render (managed Python hosting)"
 }
 ```
@@ -382,7 +415,7 @@ vettan-ai/
 ### Prerequisites
 ```bash
 # Required
-node >= 18.0.0
+node >= 20.19 (20.12 crashes vitest; some dev dependencies ask for 22)
 python 3.12
 postgresql >= 15 (or Supabase account)
 
@@ -721,6 +754,8 @@ interface ResearchResponse {
 interface Citation {
   domain: string             // Source domain (e.g., "nature.com")
   url: string                // Full source URL
+  tool: string               // Retrieval tool ("search_web")
+  query: string              // The sub-query that surfaced this source
 }
 ```
 
@@ -733,6 +768,20 @@ curl -X POST http://localhost:8000/api/research \
     "query": "Best AI coding assistants this year"
   }'
 ```
+
+#### **POST `/api/research/stream`**
+
+The path the app actually uses; `/api/research` above is the fallback when the stream never opens.
+Same request body, delivered as Server-Sent Events:
+
+| Event | Payload |
+|---|---|
+| `stage` | `{ phase, sub_queries }` — progress as decomposition and search run |
+| `sources` | `{ citations }` — the selected sources, before the report is written |
+| `token` | `{ text }` — one chunk of the report |
+| `done` | `{ session_id, user_message_id, assistant_message_id, citations, metadata }` |
+| `blocked` | `{ message }` — output moderation withheld the answer; discard what was streamed |
+| `error` | `{ message }` |
 
 #### **POST `/api/audio`**
 
@@ -776,9 +825,17 @@ interface Session {
 }
 ```
 
-#### **PATCH `/api/history/{session_id}`**
+#### **GET `/api/history/{session_id}`**
 
-Update conversation metadata.
+One session and all of its messages. Someone else's session is a `404`, the same as a missing one.
+
+#### **GET `/api/history/{session_id}/messages`**
+
+Just the messages: `{ session_id, messages, count }`.
+
+#### **PATCH** and **PUT `/api/history/{session_id}`**
+
+Update conversation metadata. Both verbs take the same body.
 
 **Request:**
 ```typescript
@@ -813,6 +870,19 @@ Usage events from the browser, up to 20 per request:
 caller's coded ID. Returns `{ stored, stop }`; `stop: true` means nothing will be
 stored, so the browser stops sending. See [docs/analytics.md](docs/analytics.md#usage-events).
 
+#### **DELETE `/api/account`**
+
+Deletes the caller's own account. Requires their current password in the body: an access token
+proves a session exists, not that its owner is the one asking. Chats go at once; if linked analytics
+can't be erased yet it returns `202`, leaves the account disabled, and a maintenance task finishes
+the job. Needs `SUPABASE_SERVICE_ROLE_KEY` — without it every request `503`s.
+
+#### **GET `/health`**
+
+Unauthenticated. Returns `{ status, database, schema_ready, account_deletion_configured, commit }`.
+`status` is `degraded` — still a `200` — when the database is unreachable or the schema is behind,
+since saves fail and history reads empty. `commit` is what the staging smoke test waits on.
+
 #### **PUT `/api/feedback`** and **GET `/api/feedback?session_id=`**
 
 Thumbs up/down on an answer in one of the caller's sessions:
@@ -830,21 +900,17 @@ The repository does not currently include a reproducible benchmark suite for lat
 
 **Frontend Performance:**
 - Next.js automatic code splitting by route
-- React Server Components for zero-JS pages
-- SWR for intelligent client-side caching
-- Dynamic imports for heavy components (voice-mode, audio-player)
-- Image optimization with Next.js Image component
-- Tailwind CSS purging (production bundle: ~8KB)
-- Font optimization with next/font
-- React.memo for expensive re-renders
+- Server Components where a page needs no client JavaScript
+- SWR for client-side caching of history and sessions
+- Font optimization with `next/font`
+- The landing constellation is a hand-rolled Canvas2D engine that draws one still frame under reduced motion, and stops when off-screen or the tab is hidden
 
 **Backend Performance:**
 - Blocking Supabase and TTS calls run off the event loop (`asyncio.to_thread`; TTS on its own 4-thread pool)
 - Parallel web searches with a 6s deadline for the batch
 - Exact normalized-query result caching
-- Supabase connection pooling
 - Pydantic validation (fast C-based parsing)
-- Response streaming for large outputs
+- The report streams to the browser over SSE as it is written
 
 ### Current limitations
 
@@ -872,7 +938,7 @@ Separate .env for development/production
 ### Backend Security Measures
 ```python
 # Implemented protections:
-CORS middleware (configurable allowed origins)
+CORS allow-list plus an origin regex for Vercel preview URLs, with credentials
 Input validation with Pydantic schemas
 SQL injection prevention (parameterized queries via Supabase client)
 Rate limiting (configurable per endpoint)
@@ -883,13 +949,13 @@ Environment-based configuration
 
 ### Frontend Security
 ```typescript
-// React built-in protections:
-Auto-escaping prevents XSS attacks
-Content Security Policy headers
-HTTP-only cookies (if using auth)
+// Implemented protections:
+React auto-escaping prevents XSS
+Content-Security-Policy and the other security headers (frontend/next.config.ts)
+Supabase session cookies, refreshed in src/proxy.ts on every page request
+Route protection for /app; an auth code on / is handed to /auth/callback
 No eval() or dangerous code execution
-Sanitized user inputs
-Secure API communication (HTTPS only in production)
+HTTPS only in production
 ```
 
 ### Dependency Security
@@ -906,16 +972,18 @@ pip-audit      # Backend dependencies
 
 ## Deployment
 
-Once staging is set up, `main` deploys to staging and production deploys from the
-`release` branch after the staging smoke test passes. Until then, production still
-deploys from `main`. Setup and the release steps are in [docs/staging.md](docs/staging.md).
+`main` deploys to staging. Production deploys from the `release` branch, which only
+moves forward through the Promote workflow, and only when CI and the staging smoke test
+both passed for that exact commit ([.github/workflows/promote.yml](.github/workflows/promote.yml)).
+The release steps, and how to roll either service back, are in [docs/staging.md](docs/staging.md).
 
 ### Production Deployment Guide
 
 #### **1. Frontend Deployment (Vercel)**
 ```bash
-# Automatic via GitHub integration
-# Production deploys from the release branch once staging is set up (docs/staging.md)
+# Automatic via GitHub integration; production tracks the release branch.
+# That setting is Settings -> Environments -> Production -> Branch Tracking,
+# not Settings -> Git. Every other branch builds as a Preview against staging.
 
 # Manual deployment (if needed):
 cd frontend
@@ -946,10 +1014,14 @@ NEXT_PUBLIC_API_URL=https://vettan-ai.onrender.com
 # 2. Select "vettan-ai" repository
 # 3. Root Directory: backend
 # 4. Language: Python 3
-# 5. Branch: release once staging is set up (main until then)
+# 5. Branch: release (staging runs the same service from main)
 # 6. Build Command: pip install -r requirements.txt
 # 7. Start Command: uvicorn main:app --host 0.0.0.0 --port $PORT
 ```
+
+Root Directory is `backend`, so Render only redeploys on commits that touch it. A
+frontend-only or docs-only merge leaves the API on its previous commit, which is why
+the smoke test resolves the commit it expects with `git log -1 -- backend`.
 
 **Environment Variables (Render dashboard):**
 ```bash
@@ -986,7 +1058,9 @@ web: uvicorn main:app --host 0.0.0.0 --port $PORT
 # Access at: https://app.supabase.com
 
 # Connection details in SUPABASE_URL and SUPABASE_KEY
-# Tables created via Supabase dashboard or SQL editor
+# Schema lives in supabase/migrations/, applied in order. Production has already
+# run every file there, so a PR may only ADD a migration; CI fails on an edit to
+# an existing one. Staging gets a migration once it is on main.
 ```
 
 ---
@@ -1112,6 +1186,18 @@ SENTRY_TRACES_SAMPLE_RATE=0.1
 - [x] Professional toast notifications
 - [x] Complete keyboard navigation and accessibility
 - [x] Mobile-responsive sidebar with overlay pattern
+- [x] Supabase Auth with row-level tenant isolation on every table
+- [x] Per-IP and per-user rate limits, shared across workers through Redis
+- [x] Daily per-user and global spend caps, reserved atomically and refunded on failure
+- [x] Moderation on both the question and the generated answer
+- [x] Account deletion, including the analytics linked to it
+- [x] Consent-based product analytics under coded IDs
+- [x] Thumbs up/down feedback on an answer
+- [x] Redesigned landing page as the homepage
+- [x] Error tracking, inert until a Sentry DSN is set
+- [x] Local backend and Redis in Docker, matching production's worker setup
+- [x] Staging environment and a `release` branch gated by a smoke test on a real question
+- [x] Browser journeys for the landing page and for real sign-up and sign-in
 
 ---
 
@@ -1140,17 +1226,16 @@ git checkout -b feature/your-feature-name
 
 # 5. Test your changes
 (cd frontend && npx tsc --noEmit && npm test)    # Typecheck + Vitest
-cd backend && pip install -r requirements-dev.txt
-python tests/test_isolation.py     # Tenant isolation + schema readiness
-python tests/test_rate_limit.py    # Rate limiting
-python tests/test_timestamps.py    # UTC timestamps
-python tests/test_spend_guard.py   # Spend caps
-python tests/test_moderation.py    # Moderation
-python tests/test_analytics.py     # Product analytics
-python tests/test_feedback.py      # Answer feedback
-python tests/test_benchmark.py     # Benchmark script (benchmarks/run_benchmark.py runs it for real)
+
 # The backend suites are standalone scripts, not pytest — run them directly.
-# CI runs all of the above on every push (.github/workflows/ci.yml).
+cd backend && pip install -r requirements-dev.txt
+for f in tests/test_*.py; do echo "== $f"; python "$f" || break; done
+
+# Browser journeys. The landing suite blocks network to Supabase and the API;
+# the auth suite signs up and signs in for real against a Supabase in Docker.
+cd ../frontend && npx playwright test
+node e2e/auth/stack.mjs start && npx playwright test -c playwright.auth.config.ts
+node e2e/auth/stack.mjs stop
 
 # 6. Commit with conventional commits
 git commit -m "feat: add amazing feature"
@@ -1164,6 +1249,26 @@ git push origin feature/your-feature-name
 # - Reference related issues
 # - Include screenshots for UI changes
 ```
+
+### What CI checks
+
+`ci.yml` runs six jobs on every push — the frontend (type-check, Vitest, build, `npm audit`), the
+backend suites, the agent guard, the landing journeys, the backend image, and a gitleaks secret
+scan — plus a seventh on pull requests that checks no applied migration was edited. `e2e-auth.yml` runs the auth journeys separately — it pulls Supabase's Docker
+images, and a flaky pull shouldn't block a release. Promote requires `ci.yml` green plus a passing
+staging smoke run for the same commit.
+
+Three of those jobs exist to stop a gate from quietly going missing:
+
+- A PR may only **add** files under `supabase/migrations/`. Production has already run the existing
+  ones, so an edit there would never reach it.
+- Every `backend/tests/test_*.py` must have its own step in `ci.yml`. One suite sat unrun for
+  months; the job now fails when a new one has no step.
+- [.claude/hooks/one_way_doors.py](.claude/hooks/one_way_doors.py) reads each Bash command an agent
+  runs: it denies pushes to `main` and `release`, merges, Promote and hosted Supabase commands, and
+  asks before commits, pushes and anything that discards local work.
+  [.claude/evals/](.claude/evals/) then scores past sessions against three of those rules from their
+  own transcripts. [docs/verification.md](docs/verification.md) explains both.
 
 ### Code Quality Standards
 
