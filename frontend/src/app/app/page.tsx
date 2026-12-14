@@ -9,12 +9,12 @@ import { VoiceMode } from "@/components/research/voice-mode"
 import { AudioPlayer } from "@/components/research/audio-player"
 import { StickySearchBar } from "@/components/research/sticky-search-bar"
 import { RefusalBanner } from "@/components/research/refusal-banner"
+import { AnswerBody } from "@/components/research/answer-body"
 import { CollapsibleSources } from "@/components/research/collapsible-sources"
 import { StatsPanel } from "@/components/research/stats-panel"
 import { ActiveChatHeader } from "@/components/research/active-chat-header"
 import { AnswerFeedback, type Rating } from "@/components/research/answer-feedback"
 import { ChevronUp } from "lucide-react"
-import ReactMarkdown from 'react-markdown'
 import type { StreamEvent } from "@/lib/research-stream"
 import { authGet, withAuthRedirect } from "@/lib/auth-fetch"
 import {
@@ -130,9 +130,7 @@ const MessageRow = memo(function MessageRow({
         <Card className="shadow-2xl border-neutral-800 bg-neutral-900/95">
           <CardContent className="pt-7 pb-6 px-7">
             <div className={PROSE_CLASSES}>
-              <ReactMarkdown>
-                {body}
-              </ReactMarkdown>
+              <AnswerBody content={body} citations={message.citations ?? []} />
               {isStreaming && (
                 <span className="inline-block w-[2px] h-[1.1em] ml-0.5 -mb-[0.15em] bg-indigo-400 animate-blink" />
               )}

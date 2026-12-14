@@ -1,5 +1,6 @@
 
 import os
+import re
 import json
 import time
 import asyncio
@@ -7,6 +8,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import AsyncIterator, List, Dict, Any, Optional
+from urllib.parse import urlsplit
 
 import httpx
 from openai import AsyncOpenAI, DefaultAsyncHttpxClient
@@ -269,12 +271,16 @@ Based on the search results below, write a thorough and authoritative response t
 Guidelines for world-class quality:
 - Start with a concise overview paragraph summarizing the key findings
 - Use clear **bold section headers** to organize different aspects of the topic
-- Cite EVERY factual claim with the source: [Source: domain.com](full_url)
+- Cite EVERY factual claim in this exact form: [Source](URL)
+- Put the URL line of the source block you used in the parentheses, copied character for character
+- A citation is only complete with its URL in parentheses; never write a URL that is not listed below
 - Include specific facts, statistics, dates, numbers, and named entities from the sources
+- Report every statistic with the outcome, population and timeframe the source measured it for; never narrow a combined outcome (for example "ED visits or hospitalization") to one of its parts
 - If sources conflict, acknowledge both perspectives with their respective sources
-- Cover the topic comprehensively — address causes, current state, implications, and future outlook where relevant
-- End with a brief "Key Takeaways" section if the response covers multiple aspects
-- Write with authority and precision — no hedging language like "it seems" or "perhaps"
+- Write only what the sources below support. Where they do not answer part of the question, say so plainly instead of filling the gap from your own knowledge
+- Never attribute a claim to an organisation or study that is not in the sources below, in the prose or in a citation
+- Cover what the sources support — causes, current state, implications and outlook where they address them
+- Write with authority and precision — avoid vague hedging like "it seems" or "perhaps", but never drop a qualifier the source attaches to a finding
 - Be comprehensive but concise — aim for 300-500 words maximum
 - Prioritize depth on the most important findings over breadth across all topics
 
@@ -286,6 +292,13 @@ Search Results:
 User Question: {query}
 
 Comprehensive Research Response:"""
+
+
+def _domain(url: str) -> str:
+    host = (urlsplit(url).hostname or "").lower()
+    if not host:
+        return url
+    return host[4:] if host.startswith("www.") else host
 
 
 def _format_search_context(sources: List[Dict[str, Any]]) -> str:
@@ -313,7 +326,12 @@ def _build_synthesis_prompt(
     if tavily_answers:
         combined = " ".join(tavily_answers).strip()
         if combined:
-            tavily_summary = f"Quick context from search engine: {combined}\n\n(Base your response primarily on the detailed source content below.)"
+            tavily_summary = (
+                f"Quick context from search engine: {combined}\n\n"
+                "(This summary is not a source: it has no URL and must never be cited. Use it only to "
+                "orient yourself; every claim you write must come from, and cite, one of the numbered "
+                "sources below.)"
+            )
 
     return SYNTHESIS_PROMPT.format(
         search_context=_format_search_context(sources),
@@ -328,7 +346,7 @@ def _build_citations(sources: List[Dict[str, Any]], query: str) -> List[Dict[str
             "url": s["url"],
             "tool": "search_web",
             "query": s.get("query", query),
-            "domain": s["url"].split("/")[2] if len(s["url"].split("/")) > 2 else s["url"]
+            "domain": _domain(s["url"])
         }
         for s in sources
     ]
@@ -624,6 +642,9 @@ async def research_stream(query: str) -> AsyncIterator[Dict[str, Any]]:
     }
 
 
+FOLLOWUP_HISTORY_WINDOW = 6
+
+
 def _build_followup_messages(
     query: str,
     conversation_history: List[Dict[str, str]]
@@ -641,7 +662,7 @@ def _build_followup_messages(
         }
     ]
 
-    for msg in conversation_history[-6:]:
+    for msg in conversation_history[-FOLLOWUP_HISTORY_WINDOW:]:
         messages.append({
             "role": msg.get("role", "user"),
             "content": msg.get("content", "")
@@ -649,6 +670,44 @@ def _build_followup_messages(
 
     messages.append({"role": "user", "content": query})
     return messages
+
+
+def _carried_citations(conversation_history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """A follow-up does no retrieval of its own; it rests on the sources already in the thread."""
+    carried: List[Dict[str, Any]] = []
+    seen = set()
+    for msg in conversation_history[-FOLLOWUP_HISTORY_WINDOW:]:
+        if msg.get("role") != "assistant":
+            continue
+        for citation in msg.get("citations") or []:
+            url = citation.get("url")
+            if url and url not in seen:
+                seen.add(url)
+                carried.append(citation)
+    return carried
+
+
+_LINKED_URL = re.compile(r"\]\((https?://[^)\s]+)\)")
+
+
+def _url_key(url: str) -> Optional[str]:
+    """Mirrors normalizeUrl in frontend/src/lib/citation-url.ts."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    host = host[4:] if host.startswith("www.") else host
+    default_port = {"http": 80, "https": 443}.get(parts.scheme)
+    port_part = f":{port}" if port and port != default_port else ""
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{host}{port_part}{parts.path.rstrip('/')}{query}"
+
+
+def _linked_sources(citations: List[Dict[str, Any]], output: str) -> List[Dict[str, Any]]:
+    linked = {_url_key(url) for url in _LINKED_URL.findall(output or "")}
+    return [c for c in citations if _url_key(c.get("url") or "") in linked]
 
 
 def _followup_analytics(
@@ -692,7 +751,7 @@ async def handle_followup(
 
         return {
             "output": output,
-            "citations": [],
+            "citations": _linked_sources(_carried_citations(conversation_history), output),
             "metadata": {
                 "total_time": round(total_time, 1),
                 "followup": True,
@@ -760,7 +819,7 @@ async def handle_followup_stream(
     yield {
         "type": "final",
         "output": output,
-        "citations": [],
+        "citations": _linked_sources(_carried_citations(conversation_history), output),
         "metadata": {
             "total_time": round(total_time, 1),
             "followup": True,
