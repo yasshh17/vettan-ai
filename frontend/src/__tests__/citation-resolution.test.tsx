@@ -203,6 +203,31 @@ describe("inline citation resolution", () => {
     expect(same.container.querySelectorAll("a")).toHaveLength(1)
   })
 
+  it.each([
+    ["bold", "A claim [Source **Reuters**] here."],
+    ["italic and bold", "A claim [Source: *Reuters* and **AP**] here."],
+    ["code", "A claim [Source `reuters.com`] here."],
+  ])("marks a URL-less citation split by %s formatting as one unverified citation", (_name, content) => {
+    const { container } = render(<AnswerBody content={content} citations={CITATIONS} />)
+
+    expect(container.querySelectorAll("[data-unverified-citation]")).toHaveLength(1)
+    expect(container.textContent).toMatch(/\[Source.*\] \[unverified source\] here\./)
+  })
+
+  it("leaves an unclosed bracket followed by bold text alone", () => {
+    const { container } = render(<AnswerBody content="See [Source of **truth** for more." citations={CITATIONS} />)
+
+    expect(container.querySelectorAll("[data-unverified-citation]")).toHaveLength(0)
+  })
+
+  it("does not swallow a real link that follows an open bracket", () => {
+    const content = "See [Source of **truth** and [Source](https://www.cdc.gov/rsv/vaccines/older-adults.html)."
+
+    const { container } = render(<AnswerBody content={content} citations={CITATIONS} />)
+
+    expect(container.querySelectorAll("a")).toHaveLength(1)
+  })
+
   it.each(["####", "#####", "######"])("marks a URL-less citation in a %s heading", (hashes) => {
     const { container } = render(<AnswerBody content={`${hashes} Waning [Source: domain.com]`} citations={CITATIONS} />)
 

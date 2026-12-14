@@ -34,10 +34,13 @@ describe("agent answer rendering (XSS regression)", () => {
     expect(render_(MALICIOUS_AGENT_ANSWER).container.textContent).toContain("onerror")
   })
 
-  it("never executes an injected event handler", () => {
-    ;(window as unknown as { __xss_fired?: boolean }).__xss_fired = false
-    render_(MALICIOUS_AGENT_ANSWER)
-    expect((window as unknown as { __xss_fired?: boolean }).__xss_fired).toBe(false)
+  it("never mounts an inline event-handler attribute", () => {
+    const { container } = render_(MALICIOUS_AGENT_ANSWER)
+
+    const handlers = Array.from(container.querySelectorAll("*")).flatMap((el) =>
+      el.getAttributeNames().filter((name) => name.startsWith("on"))
+    )
+    expect(handlers).toEqual([])
   })
 
   it("still renders legitimate citation links as real, clickable anchors", () => {

@@ -216,13 +216,71 @@ HISTORY = [
     ]},
 ]
 
-followup = asyncio.run(rp.handle_followup("which one measured hospitalization alone?", HISTORY))
-carried = [c["url"] for c in followup["citations"]]
+class ReplyStream:
+    def __init__(self, text):
+        self.chunks = [
+            NS(choices=[NS(delta=NS(content=text))], usage=None),
+            NS(choices=[], usage=NS(prompt_tokens=10, completion_tokens=5)),
+        ]
 
-check("a follow-up answer carries the conversation's sources, not an empty list",
-      carried == [SOURCES[0]["url"], SOURCES[1]["url"]], str(carried))
-check("  ...deduped, so a source cited twice appears once",
-      len(carried) == len(set(carried)), str(carried))
+    def __aiter__(self):
+        return self._gen()
+
+    async def _gen(self):
+        for chunk in self.chunks:
+            yield chunk
+
+    async def close(self):
+        pass
+
+
+class FollowupCompletions:
+    reply = "An answer."
+
+    async def create(self, **kw):
+        if kw.get("stream"):
+            return ReplyStream(self.reply)
+        return NS(choices=[NS(message=NS(content=self.reply))], usage=NS(prompt_tokens=10, completion_tokens=5))
+
+
+rp.openai_client = NS(chat=NS(completions=FollowupCompletions()))
+
+
+def link(*sources):
+    return " ".join(f"A claim [Source]({s['url']})." for s in sources)
+
+
+async def _streamed(query, history):
+    async for event in rp.handle_followup_stream(query, history):
+        if event["type"] == "final":
+            return event
+
+
+def followup_urls(reply, history=HISTORY, stream=False):
+    FollowupCompletions.reply = reply
+    if stream:
+        final = asyncio.run(_streamed("which one measured hospitalization alone?", history))
+    else:
+        final = asyncio.run(rp.handle_followup("which one measured hospitalization alone?", history))
+    return [c["url"] for c in final["citations"]]
+
+
+both = [SOURCES[0]["url"], SOURCES[1]["url"]]
+carried = followup_urls(link(SOURCES[0], SOURCES[1]))
+
+check("a follow-up answer carries the sources it links, not an empty list", carried == both, str(carried))
+check("  ...deduped, so a source cited twice appears once", len(carried) == len(set(carried)), str(carried))
+check("  ...and the streamed answer does the same", followup_urls(link(SOURCES[0], SOURCES[1]), stream=True) == both)
+check("a source the answer does not link is not attached",
+      followup_urls(link(SOURCES[1])) == [SOURCES[1]["url"]], str(followup_urls(link(SOURCES[1]))))
+check("  ...for the streamed answer too",
+      followup_urls(link(SOURCES[1]), stream=True) == [SOURCES[1]["url"]])
+check("an answer that links nothing attaches no sources", followup_urls("It is not in the conversation.") == [])
+check("  ...for the streamed answer too", followup_urls("It is not in the conversation.", stream=True) == [])
+check("a link written as a variant of a source's URL still counts",
+      followup_urls("A claim [Source](http://cdc.gov/rsv/vaccines/older-adults.html/).") == [SOURCES[0]["url"]])
+check("a link to a URL no source has attaches nothing",
+      followup_urls("A claim [Source](https://invented.example/x).") == [])
 OLD_URL = "https://old.example/outside-the-window"
 LONG_HISTORY = [
     {"role": "user", "content": "q0", "citations": [], "metadata": {}},
@@ -239,7 +297,7 @@ LONG_HISTORY = [
         ]},
     )
 ]
-windowed = [c["url"] for c in asyncio.run(rp.handle_followup("and now?", LONG_HISTORY))["citations"]]
+windowed = followup_urls(f"{link(SOURCES[0])} A claim [Source]({OLD_URL}).", LONG_HISTORY)
 check("a source from before the model's window is not attached to the answer",
       OLD_URL not in windowed and windowed == [SOURCES[0]["url"]], str(windowed))
 check("a follow-up with no prior sources still returns a list",

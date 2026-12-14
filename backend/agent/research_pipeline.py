@@ -1,5 +1,6 @@
 
 import os
+import re
 import json
 import time
 import asyncio
@@ -686,6 +687,29 @@ def _carried_citations(conversation_history: List[Dict[str, Any]]) -> List[Dict[
     return carried
 
 
+_LINKED_URL = re.compile(r"\]\((https?://[^)\s]+)\)")
+
+
+def _url_key(url: str) -> Optional[str]:
+    """Mirrors normalizeUrl in frontend/src/lib/citation-url.ts."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    host = host[4:] if host.startswith("www.") else host
+    default_port = {"http": 80, "https": 443}.get(parts.scheme)
+    port_part = f":{port}" if port and port != default_port else ""
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{host}{port_part}{parts.path.rstrip('/')}{query}"
+
+
+def _linked_sources(citations: List[Dict[str, Any]], output: str) -> List[Dict[str, Any]]:
+    linked = {_url_key(url) for url in _LINKED_URL.findall(output or "")}
+    return [c for c in citations if _url_key(c.get("url") or "") in linked]
+
+
 def _followup_analytics(
     stats: _RunStats,
     output: str,
@@ -727,7 +751,7 @@ async def handle_followup(
 
         return {
             "output": output,
-            "citations": _carried_citations(conversation_history),
+            "citations": _linked_sources(_carried_citations(conversation_history), output),
             "metadata": {
                 "total_time": round(total_time, 1),
                 "followup": True,
@@ -795,7 +819,7 @@ async def handle_followup_stream(
     yield {
         "type": "final",
         "output": output,
-        "citations": _carried_citations(conversation_history),
+        "citations": _linked_sources(_carried_citations(conversation_history), output),
         "metadata": {
             "total_time": round(total_time, 1),
             "followup": True,

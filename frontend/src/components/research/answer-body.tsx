@@ -41,17 +41,56 @@ function markString(text: string): ReactNode {
   return parts
 }
 
+// Formatting inside the brackets splits one citation across sibling nodes: "[Source ", <strong>, "]".
+function closingBracket(nodes: ReactNode[], from: number): number {
+  for (let j = from + 1; j < nodes.length; j++) {
+    const node = nodes[j]
+    if (typeof node === "string") {
+      if (node.includes("]")) return j
+    } else if (isValidElement(node) && (node.props as { href?: unknown })?.href != null) {
+      return -1
+    }
+  }
+  return -1
+}
+
 function markBareCitations(children: ReactNode): ReactNode {
-  return Children.map(children, (child) => {
-    if (typeof child === "string") return markString(child)
-    if (!isValidElement(child)) return child
+  const nodes = Children.toArray(children)
+  const out: ReactNode[] = []
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]
+    if (typeof node === "string") {
+      const open = node.lastIndexOf("[Source")
+      const close = open === -1 || node.includes("]", open) ? -1 : closingBracket(nodes, i)
+      if (close === -1) {
+        out.push(markString(node))
+        continue
+      }
+      const tail = nodes[close] as string
+      const end = tail.indexOf("]") + 1
+      out.push(markString(node.slice(0, open)))
+      out.push(
+        <UnverifiedCitation key={`split-${i}`}>
+          {[node.slice(open), ...nodes.slice(i + 1, close), tail.slice(0, end)]}
+        </UnverifiedCitation>
+      )
+      nodes[close] = tail.slice(end)
+      i = close - 1
+      continue
+    }
+    if (!isValidElement(node)) {
+      out.push(node)
+      continue
+    }
     // Can't match on type: react-markdown renders links through the component map.
-    const props = child.props as { children?: ReactNode; href?: unknown }
-    if (props?.href != null || child.type === UnverifiedCitation) return child
-    const nested = props?.children
-    if (nested == null) return child
-    return cloneElement(child, undefined, markBareCitations(nested))
-  })
+    const props = node.props as { children?: ReactNode; href?: unknown }
+    if (props?.href != null || node.type === UnverifiedCitation || props?.children == null) {
+      out.push(node)
+      continue
+    }
+    out.push(cloneElement(node, undefined, markBareCitations(props.children)))
+  }
+  return out
 }
 
 /** A citation the model wrote is a claim about provenance, not proof of it. */
