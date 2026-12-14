@@ -1,6 +1,7 @@
 // The recorded Oct 19, 2026 run behind the landing demo. Throws on a broken fixture
 // so the build fails instead of shipping invented or mismatched data.
 import raw from "@/content/research-demo/rag-vs-fine-tuning.json"
+import { normalizeUrl } from "@/lib/citation-url"
 
 export interface DemoSource {
   rank: number
@@ -51,11 +52,6 @@ export const PLAYBACK_MS = { decompose: 450, search: 1250, select: 2100, synthes
 
 export const STAGES = ["idle", "decompose", "search", "select", "synthesize", "done"] as const
 export type Stage = (typeof STAGES)[number]
-
-export function normalizeUrl(url: string): string {
-  const u = new URL(url)
-  return `${u.hostname.replace(/^www\./, "")}${u.pathname.replace(/\/$/, "")}`
-}
 
 export function hostOf(url: string): string {
   return new URL(url).hostname
