@@ -71,12 +71,9 @@ export function AnswerBody({ content, citations }: AnswerBodyProps) {
         const record = href ? byUrl.get(citationKey(href) ?? "") : undefined
         if (!record) return <UnverifiedCitation>{children}</UnverifiedCitation>
         // Never the model's own href or text: only the record was verified.
-        const flat = Array.isArray(children) && children.length === 1 ? children[0] : children
-        const written = typeof flat === "string" ? flat : null
-        const label = written && /^\s*Source\b/i.test(written) ? `Source: ${record.domain}` : children
         return (
           <a href={record.url} {...rest}>
-            {label}
+            Source: {record.domain}
           </a>
         )
       },
@@ -85,6 +82,9 @@ export function AnswerBody({ content, citations }: AnswerBodyProps) {
       h1: ({ children, node: _node, ...rest }) => <h1 {...rest}>{markBareCitations(children)}</h1>,
       h2: ({ children, node: _node, ...rest }) => <h2 {...rest}>{markBareCitations(children)}</h2>,
       h3: ({ children, node: _node, ...rest }) => <h3 {...rest}>{markBareCitations(children)}</h3>,
+      h4: ({ children, node: _node, ...rest }) => <h4 {...rest}>{markBareCitations(children)}</h4>,
+      h5: ({ children, node: _node, ...rest }) => <h5 {...rest}>{markBareCitations(children)}</h5>,
+      h6: ({ children, node: _node, ...rest }) => <h6 {...rest}>{markBareCitations(children)}</h6>,
     }),
     [byUrl]
   )

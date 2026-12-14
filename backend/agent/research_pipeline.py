@@ -641,6 +641,9 @@ async def research_stream(query: str) -> AsyncIterator[Dict[str, Any]]:
     }
 
 
+FOLLOWUP_HISTORY_WINDOW = 6
+
+
 def _build_followup_messages(
     query: str,
     conversation_history: List[Dict[str, str]]
@@ -658,7 +661,7 @@ def _build_followup_messages(
         }
     ]
 
-    for msg in conversation_history[-6:]:
+    for msg in conversation_history[-FOLLOWUP_HISTORY_WINDOW:]:
         messages.append({
             "role": msg.get("role", "user"),
             "content": msg.get("content", "")
@@ -672,7 +675,7 @@ def _carried_citations(conversation_history: List[Dict[str, Any]]) -> List[Dict[
     """A follow-up does no retrieval of its own; it rests on the sources already in the thread."""
     carried: List[Dict[str, Any]] = []
     seen = set()
-    for msg in conversation_history:
+    for msg in conversation_history[-FOLLOWUP_HISTORY_WINDOW:]:
         if msg.get("role") != "assistant":
             continue
         for citation in msg.get("citations") or []:

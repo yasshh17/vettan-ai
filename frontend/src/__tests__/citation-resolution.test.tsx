@@ -152,15 +152,16 @@ describe("inline citation resolution", () => {
     expect(container.querySelectorAll("[data-unverified-citation]")).toHaveLength(1)
   })
 
-  it("links the record's URL, never the one the model wrote", () => {
+  it("links the record's exact URL when the model wrote a variant of it", () => {
     const citations = [{ domain: "cdc.gov", url: "https://www.cdc.gov/rsv/older-adults?tab=data" }]
-    const content = "A claim [Source](https://www.cdc.gov/rsv/older-adults?tab=EVIL)."
+    const content = "A claim [Source](http://cdc.gov/rsv/older-adults/?tab=data)."
 
     const { container } = render(<AnswerBody content={content} citations={citations} />)
 
-    const href = container.querySelector("a")?.getAttribute("href") ?? null
-    expect(href === null || href === "https://www.cdc.gov/rsv/older-adults?tab=data").toBe(true)
-    expect(href ?? "").not.toContain("EVIL")
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(
+      "https://www.cdc.gov/rsv/older-adults?tab=data"
+    )
+    expect(container.querySelectorAll("[data-unverified-citation]")).toHaveLength(0)
   })
 
   it("marks URL-less citations inside list items too", () => {
@@ -182,12 +183,30 @@ describe("inline citation resolution", () => {
     expect(container.textContent).not.toContain("DOMAIN")
   })
 
-  it("leaves an ordinary link's text alone even when its URL is a source", () => {
-    const content = "See [the full study](https://www.cdc.gov/rsv/vaccines/older-adults.html)."
+  it("labels a verified link from the record whatever text the model wrote", () => {
+    const content = "See [Reuters](https://www.cdc.gov/rsv/vaccines/older-adults.html)."
 
     const { container } = render(<AnswerBody content={content} citations={CITATIONS} />)
 
-    expect(container.querySelector("a")?.textContent).toBe("the full study")
+    expect(container.querySelector("a")?.textContent).toBe("Source: cdc.gov")
+    expect(container.textContent).not.toContain("Reuters")
+  })
+
+  it("does not match a source on a different port of the same host", () => {
+    const citations = [{ domain: "example.org", url: "https://example.org:8443/report" }]
+
+    const other = render(<AnswerBody content="A claim [Source](https://example.org/report)." citations={citations} />)
+    expect(other.container.querySelectorAll("a")).toHaveLength(0)
+    expect(other.container.querySelectorAll("[data-unverified-citation]")).toHaveLength(1)
+
+    const same = render(<AnswerBody content="A claim [Source](https://example.org:8443/report)." citations={citations} />)
+    expect(same.container.querySelectorAll("a")).toHaveLength(1)
+  })
+
+  it.each(["####", "#####", "######"])("marks a URL-less citation in a %s heading", (hashes) => {
+    const { container } = render(<AnswerBody content={`${hashes} Waning [Source: domain.com]`} citations={CITATIONS} />)
+
+    expect(container.querySelectorAll("[data-unverified-citation]")).toHaveLength(1)
   })
   it("marks nothing yet when tokens arrive before the sources event", () => {
     // page.tsx mounts AnswerBody with [] until the sources event lands mid-stream.

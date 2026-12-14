@@ -154,9 +154,10 @@ check("the 'no hedging' rule no longer licenses dropping a source's qualifier",
 
 check("the combined endpoint survives prompt assembly verbatim", COMBINED in p, p[:0])
 
-long_source = [{**SOURCES[0], "content": " ".join(["filler"] * 500) + f" {COMBINED}."}]
-check("over-long content is still marked as truncated",
-      rp._format_search_context(long_source).rstrip().endswith("..."))
+long_source = [{**SOURCES[0], "content": f"{COMBINED}. " + " ".join(["filler"] * 500)}]
+long_context = rp._format_search_context(long_source)
+check("over-long content is still marked as truncated", long_context.rstrip().endswith("..."))
+check("  ...and the statistic ahead of the cut survives it", COMBINED in long_context)
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +173,9 @@ class FakeCompletions:
         if "search query optimizer" in kw["messages"][-1]["content"]:
             subs = ["rsv vaccine effectiveness 75+", "rsv vaccine protection duration"]
             return NS(choices=[NS(message=NS(content=json.dumps(subs)))], usage=usage)
-        return NS(choices=[NS(message=NS(content="An answer."))], usage=usage)
+        shown = re.findall(r"^URL: (\S+)$", kw["messages"][-1]["content"], re.M)
+        answer = " ".join(f"A claim [Source]({u})." for u in shown) or "An answer."
+        return NS(choices=[NS(message=NS(content=answer))], usage=usage)
 
 
 async def _no_warm(n=4):
@@ -220,6 +223,25 @@ check("a follow-up answer carries the conversation's sources, not an empty list"
       carried == [SOURCES[0]["url"], SOURCES[1]["url"]], str(carried))
 check("  ...deduped, so a source cited twice appears once",
       len(carried) == len(set(carried)), str(carried))
+OLD_URL = "https://old.example/outside-the-window"
+LONG_HISTORY = [
+    {"role": "user", "content": "q0", "citations": [], "metadata": {}},
+    {"role": "assistant", "content": "a0", "metadata": {}, "citations": [
+        {"url": OLD_URL, "tool": "search_web", "query": QUERY, "domain": "old.example"},
+    ]},
+] + [
+    msg
+    for n in range(3)
+    for msg in (
+        {"role": "user", "content": f"q{n + 1}", "citations": [], "metadata": {}},
+        {"role": "assistant", "content": f"a{n + 1}", "metadata": {}, "citations": [
+            {"url": SOURCES[0]["url"], "tool": "search_web", "query": QUERY, "domain": "cdc.gov"},
+        ]},
+    )
+]
+windowed = [c["url"] for c in asyncio.run(rp.handle_followup("and now?", LONG_HISTORY))["citations"]]
+check("a source from before the model's window is not attached to the answer",
+      OLD_URL not in windowed and windowed == [SOURCES[0]["url"]], str(windowed))
 check("a follow-up with no prior sources still returns a list",
       asyncio.run(rp.handle_followup("hi", [{"role": "user", "content": "hi"}]))["citations"] == [])
 
@@ -227,16 +249,13 @@ check("a follow-up with no prior sources still returns a list",
 # ---------------------------------------------------------------------------
 print("\n[7] Every URL the answer cites is in the citation list")
 
-ANSWER_WITH_LINKS = (
-    "A claim [Source](https://www.cdc.gov/rsv/vaccines/older-adults.html) and another "
-    "[Source](https://www.nejm.org/doi/full/10.1056/NEJMoa2306000)."
-)
-cited_urls = set(re.findall(r"\]\((https?://[^)\s]+)\)", ANSWER_WITH_LINKS))
-record_urls = {c["url"] for c in rp._build_citations(SOURCES, QUERY)}
-check("every cited URL resolves to a source record", cited_urls <= record_urls,
+cited_urls = set(re.findall(r"\]\((https?://[^)\s]+)\)", result["output"]))
+record_urls = {c["url"] for c in result["citations"]}
+check("the pipeline's own answer links every source it was shown", len(cited_urls) == len(SOURCES), str(cited_urls))
+check("every URL in that answer resolves to a returned source record", cited_urls <= record_urls,
       str(cited_urls - record_urls))
 
-STRAY = ANSWER_WITH_LINKS + " A third [Source](https://invented.example/x)."
+STRAY = result["output"] + " A third [Source](https://invented.example/x)."
 stray_urls = set(re.findall(r"\]\((https?://[^)\s]+)\)", STRAY)) - record_urls
 check("  ...and the same check catches one that does not",
       stray_urls == {"https://invented.example/x"}, str(stray_urls))
