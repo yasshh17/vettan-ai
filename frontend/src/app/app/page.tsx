@@ -302,19 +302,18 @@ export default function Home() {
     streamingId && messages.find((m) => m.id === streamingId)?.content
   )
 
-  const [isSidebarExpanded, setIsSidebarExpanded] = useState(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("sidebarExpanded")
-      return saved !== null ? JSON.parse(saved) : true
-    }
-    return true
-  })
+  const [isSidebarExpanded, setIsSidebarExpanded] = useState(true)
 
+  // The server can't know the saved choice, so it is applied after hydration, not during it.
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem("sidebarExpanded", JSON.stringify(isSidebarExpanded))
-    }
-  }, [isSidebarExpanded])
+    const saved = localStorage.getItem("sidebarExpanded")
+    if (saved !== null) setIsSidebarExpanded(JSON.parse(saved))
+  }, [])
+
+  const updateSidebarExpanded = useCallback((expanded: boolean) => {
+    setIsSidebarExpanded(expanded)
+    localStorage.setItem("sidebarExpanded", JSON.stringify(expanded))
+  }, [])
 
   useEffect(() => {
     if (mainContainerRef.current) {
@@ -693,7 +692,7 @@ export default function Home() {
       <Sidebar
         onSelectQuery={handleSelectQuery}
         isExpanded={isSidebarExpanded}
-        setIsExpanded={setIsSidebarExpanded}
+        setIsExpanded={updateSidebarExpanded}
       />
 
       <main
