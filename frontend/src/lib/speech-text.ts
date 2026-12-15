@@ -60,7 +60,7 @@ function speakTables(text: string): string {
     }
     if (cells.every((cell) => cell === "")) continue
     const spoken = cells.map((cell, n) => {
-      const value = !cell || /^-+$/.test(cell) ? "none" : cell
+      const value = (!cell || /^-+$/.test(cell) ? "" : cell.replace(/\.+$/, "")) || "none"
       const label = headers?.[n]
       return label ? `${label}: ${value}` : value
     })
@@ -71,7 +71,8 @@ function speakTables(text: string): string {
 
 export function toSpeechText(markdown: string): string {
   const stripped = markdown
-    .replace(/^#+\s+/gm, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/^#+[ \t]+/gm, "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/\[Source:[^\]]+\]/g, "")
     .replace(/^[ \t]*[-*•][ \t]+/gm, "")

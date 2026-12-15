@@ -98,5 +98,45 @@
   "name": "delimiter narrower than the header is not a table",
   "input": "| A | B | C |\n|--|--|\n| 1 | 2 | 3 |",
   "spoken": "A. B. C.\nnone. none.\n1. 2. 3."
+ },
+ {
+  "name": "a cell that ends with a period is not doubled",
+  "input": "| A | B |\n|---|---|\n| Done. | Next |",
+  "spoken": "A: Done. B: Next."
+ },
+ {
+  "name": "a cell that is only a period says none",
+  "input": "| A | B |\n|---|---|\n| . | x |",
+  "spoken": "A: none. B: x."
+ },
+ {
+  "name": "CRLF blank lines collapse",
+  "input": "Intro.\r\n\r\n\r\n\r\nNext.",
+  "spoken": "Intro.\n\nNext."
+ },
+ {
+  "name": "a lone CR is a line break, so a heading after it is stripped",
+  "input": "a\r# H\rb",
+  "spoken": "a\nH\nb"
+ },
+ {
+  "name": "a lone CR before a bullet",
+  "input": "a\r- x",
+  "spoken": "a\nx"
+ },
+ {
+  "name": "mixed CR and CRLF make one blank line",
+  "input": "a\r\r\nb",
+  "spoken": "a\n\nb"
+ },
+ {
+  "name": "old-Mac blank lines collapse",
+  "input": "x\r\r\r\ry",
+  "spoken": "x\n\ny"
+ },
+ {
+  "name": "a hash with no space is not a heading and eats no blank lines",
+  "input": "#\n\nText",
+  "spoken": "#\n\nText"
  }
 ]

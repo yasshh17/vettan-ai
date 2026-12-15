@@ -98,8 +98,8 @@ check("an empty cell is said, not skipped, so columns can't shift",
       "Property: Ordering. TCP: none. UDP: Not guaranteed." in tts.prepare_text_for_speech(
           "| Property | TCP | UDP |\n|---|---|---|\n| Ordering | | Not guaranteed |"))
 ends_on_delimiter = tts.prepare_text_for_speech("| A | B |\n|---|---|")
-check("a delimiter row that ends the text is stripped",
-      "---" not in ends_on_delimiter and "|" not in ends_on_delimiter, ends_on_delimiter)
+check("a header and delimiter row with no data speak nothing",
+      ends_on_delimiter == "Here is your Vettan AI research report. ", repr(ends_on_delimiter))
 citation_row = tts.prepare_text_for_speech(
     "| Property | TCP |\n|---|---|\n| [Source: cdc.gov] | |\n| Speed | Slower |")
 dash_row = tts.prepare_text_for_speech("| A | B |\n|---|---|\n| - | - |\n| x | y |")

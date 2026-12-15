@@ -1,8 +1,20 @@
 /** Hide half-written markdown so it doesn't flash as raw syntax while streaming. */
 export function trimIncompleteMarkdown(text: string): string {
+  const source = text.replace(/\r\n?/g, "\n")
+  const fences = [...source.matchAll(FENCE_LINE)]
+  // An odd number of fence lines means the text ends inside an open fence, where it is all just code.
+  if (fences.length % 2 === 1) return source
+
+  const last = fences[fences.length - 1]
+  const lineEnd = last ? source.indexOf("\n", last.index) : 0
+  const cut = lineEnd === -1 ? source.length : lineEnd
+  return source.slice(0, cut) + trimOutsideFences(source.slice(cut))
+}
+
+const FENCE_LINE = /^[ \t]*(`{3,}|~{3,})/gm
+
+function trimOutsideFences(text: string): string {
   const out = trimPartialTable(text)
-  // Inside an open code fence a bracket or asterisks are just code.
-  if ((out.match(/```/g) || []).length % 2 === 1) return out
 
   // Links and emphasis can't span a blank line, so only the last paragraph can be unfinished.
   const blank = out.lastIndexOf("\n\n")
@@ -15,16 +27,27 @@ export function trimIncompleteMarkdown(text: string): string {
   }
 
   // Drop only the dangling marker. A ** inside a word, like x**2, is almost always literal.
-  const marker = paragraph.lastIndexOf("**")
-  if (
-    marker !== -1 &&
-    (paragraph.match(/\*\*/g) || []).length % 2 === 1 &&
-    !/[A-Za-z0-9]/.test(paragraph[marker - 1] ?? "")
-  ) {
+  const markers = markersOutsideCode(paragraph)
+  const marker = markers[markers.length - 1]
+  if (markers.length % 2 === 1 && !/[A-Za-z0-9]/.test(paragraph[marker - 1] ?? "")) {
     paragraph = paragraph.slice(0, marker) + paragraph.slice(marker + 2)
   }
 
   return head + paragraph
+}
+
+// `**kwargs` and `a ** b` are code, not emphasis.
+function markersOutsideCode(paragraph: string): number[] {
+  const found: number[] = []
+  let inCode = false
+  for (let i = 0; i < paragraph.length; i++) {
+    if (paragraph[i] === "`") inCode = !inCode
+    else if (!inCode && paragraph.startsWith("**", i)) {
+      found.push(i)
+      i++
+    }
+  }
+  return found
 }
 
 // What follows a "[": the start of a citation, or a link whose URL has begun. Anything else is prose.
@@ -49,7 +72,11 @@ function trimPartialTable(text: string): string {
   while (start > 0 && hasUnescapedPipe(lines[start - 1])) start--
   if (start === end) return text
 
-  const delimiter = lines.slice(start, end).findIndex(isDelimiterRow)
+  const block = lines.slice(start, end)
+  const delimiter = block.findIndex(isDelimiterRow)
+  // Prose with a pipe in inline code isn't a table: that takes a delimiter row or leading pipes.
+  const looksTabular = delimiter !== -1 || block.every((line) => /^\s*\|/.test(line))
+  if (!looksTabular) return text
   if (delimiter !== -1 && start + delimiter < end - 1) return text
   return start > 0 ? lines.slice(0, start).join("\n") + "\n" : ""
 }

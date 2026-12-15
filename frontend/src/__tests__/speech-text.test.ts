@@ -41,11 +41,8 @@ describe("toSpeechText", () => {
     expect(toSpeechText(answer)).toBe("Property: Ordering. TCP: none. UDP: Not guaranteed.")
   })
 
-  it("strips a delimiter row that ends the text", () => {
-    const spoken = toSpeechText("| A | B |\n|---|---|")
-
-    expect(spoken).not.toContain("---")
-    expect(spoken).not.toContain("|")
+  it("speaks nothing for a header and delimiter row with no data", () => {
+    expect(toSpeechText("| A | B |\n|---|---|")).toBe("")
   })
 
   it("skips a table row that held only a citation", () => {

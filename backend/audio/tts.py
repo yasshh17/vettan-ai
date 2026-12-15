@@ -59,7 +59,7 @@ def _speak_tables(text: str) -> str:
             continue
         spoken = []
         for n, cell in enumerate(cells):
-            value = 'none' if not cell or re.fullmatch(r'-+', cell) else cell
+            value = ('' if not cell or re.fullmatch(r'-+', cell) else re.sub(r'\.+$', '', cell)) or 'none'
             label = headers[n] if headers and n < len(headers) else ''
             spoken.append(f"{label}: {value}" if label else value)
         out.append('. '.join(spoken) + '.')
@@ -219,9 +219,9 @@ class VettanTTS:
     
     def prepare_text_for_speech(self, markdown_text: str) -> str:
         """Strip markdown so it reads naturally. Doesn't truncate."""
-        text = markdown_text
+        text = re.sub(r'\r\n?', '\n', markdown_text)
         
-        text = re.sub(r'^#+\s+', '', text, flags=re.MULTILINE)
+        text = re.sub(r'^#+[ \t]+', '', text, flags=re.MULTILINE)
         text = re.sub(r'\[([^\]]+)\]\([^\)]+\)', r'\1', text)
         text = re.sub(r'\[Source:[^\]]+\]', '', text)
         text = re.sub(r'^[ \t]*[-*•][ \t]+', '', text, flags=re.MULTILINE)
