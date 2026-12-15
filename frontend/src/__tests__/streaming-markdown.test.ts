@@ -100,15 +100,83 @@ describe("trimIncompleteMarkdown", () => {
     expect(trimIncompleteMarkdown(text)).toBe(expected)
   })
 
+  it("keeps pipe lines at the end of an open code fence", () => {
+    const text = "Run this:\n\n```sh\ncat a | sort\nuniq b | wc"
+
+    expect(trimIncompleteMarkdown(text)).toBe(text)
+  })
+
+  it("does not edit code inside a closed fence that has a blank line", () => {
+    const text = "```\na\n\nc **d\n```\nAfter the code."
+
+    expect(trimIncompleteMarkdown(text)).toBe(text)
+  })
+
+  it("still trims the paragraph after a closed fence", () => {
+    expect(trimIncompleteMarkdown("```\ncode\n```\n\nThen **bold")).toBe("```\ncode\n```\n\nThen bold")
+  })
+
+  it("splits paragraphs on CRLF blank lines like on LF ones", () => {
+    expect(trimIncompleteMarkdown("Use x**2\r\n\r\nSome **bold")).toBe("Use x**2\n\nSome bold")
+  })
+
+  it.each([
+    ["**kwargs in inline code", "Use `**kwargs` here"],
+    ["a spaced ** in inline code", "Use `a ** b` here"],
+    ["a lone ** in inline code", "The operator is `**` in Python"],
+  ])("does not edit %s", (_name, text) => {
+    expect(trimIncompleteMarkdown(text)).toBe(text)
+  })
+
+  it("still drops a dangling marker that follows inline code", () => {
+    expect(trimIncompleteMarkdown("Use `x` and **bold")).toBe("Use `x` and bold")
+  })
+
+  it("does not take a ``` in the middle of a line for a fence", () => {
+    expect(trimIncompleteMarkdown("a ``` b\n\nSome **bold")).toBe("a ``` b\n\nSome bold")
+  })
+
+  it("treats ~~~ as a fence too", () => {
+    const text = "~~~\na\n\nb **c\n~~~"
+
+    expect(trimIncompleteMarkdown(text)).toBe(text)
+  })
+
+  it("keeps everything when a second fence is still open", () => {
+    const text = "```\none\n```\n\ntext\n\n```\ntwo | x"
+
+    expect(trimIncompleteMarkdown(text)).toBe(text)
+  })
+
+  it("holds back a half-written table that follows a closed fence", () => {
+    expect(trimIncompleteMarkdown("```\ncode | x\n```\n\n| A | B |")).toBe("```\ncode | x\n```\n\n")
+  })
+
+  it("treats a lone CR as a line break", () => {
+    expect(trimIncompleteMarkdown("Use x**2\r\rSome **bold")).toBe("Use x**2\n\nSome bold")
+  })
+
   it("leaves code inside an open fence alone", () => {
     const text = "```js\nconst a = arr[0] + **x\n\nstill inside the fence [0"
 
     expect(trimIncompleteMarkdown(text)).toBe(text)
   })
 
-  it("hides a table written without outer pipes until its rows arrive", () => {
-    expect(trimIncompleteMarkdown("Intro.\n\nProperty | TCP")).toBe("Intro.\n\n")
+  it("holds back a table written without outer pipes once its delimiter row starts", () => {
     expect(trimIncompleteMarkdown("Intro.\n\nProperty | TCP\n--|")).toBe("Intro.\n\n")
+  })
+
+  it("cannot tell a lone header without outer pipes from prose, so it shows it", () => {
+    const text = "Intro.\n\nProperty | TCP"
+
+    expect(trimIncompleteMarkdown(text)).toBe(text)
+  })
+
+  it("never hides a streaming paragraph that has a pipe inside inline code", () => {
+    const full = "Intro.\n\nTo count the unique lines, run `sort file.txt | uniq -c` and read the first column."
+    for (let i = 20; i <= full.length; i += 5) {
+      expect(trimIncompleteMarkdown(full.slice(0, i))).toBe(full.slice(0, i))
+    }
   })
 
   it("keeps a table without outer pipes once a row follows the delimiter", () => {
