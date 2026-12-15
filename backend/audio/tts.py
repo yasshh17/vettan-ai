@@ -10,6 +10,55 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _cells(line: str) -> List[str]:
+    return [cell.strip() for cell in re.sub(r'^\||\|$', '', line.strip()).split('|')]
+
+
+def _is_table_row(line: str) -> bool:
+    return bool(re.match(r'^\s*\|', line))
+
+
+def _is_delimiter_row(line: str) -> bool:
+    return _is_table_row(line) and '-' in line and bool(re.fullmatch(r'[\s|:-]+', line))
+
+
+def _speak_tables(text: str) -> str:
+    """Each value is spoken with its column's name, or the listener can't tell TCP's from UDP's."""
+    lines = text.split('\n')
+    out: List[str] = []
+    headers: Optional[List[str]] = None
+    for i, line in enumerate(lines):
+        if not _is_table_row(line):
+            headers = None
+            out.append(line)
+        elif _is_delimiter_row(line):
+            continue
+        elif headers is None and i + 1 < len(lines) and _is_delimiter_row(lines[i + 1]):
+            headers = _cells(line)
+        else:
+            row = _cells(line)
+            if not any(row):
+                continue
+            spoken = [
+                (cell or 'none') if n == 0 or n >= len(headers or []) or not headers[n]
+                else f"{headers[n]}: {cell or 'none'}"
+                for n, cell in enumerate(row)
+            ]
+            out.append('. '.join(spoken) + '.')
+    return '\n'.join(out)
+
+
+def _hard_split(chunk: str, max_size: int) -> List[str]:
+    pieces: List[str] = []
+    while len(chunk) > max_size:
+        cut = chunk.rfind(' ', 0, max_size)
+        cut = cut if cut > 0 else max_size
+        pieces.append(chunk[:cut].strip())
+        chunk = chunk[cut:].strip()
+    pieces.append(chunk)
+    return pieces
+
+
 class VettanTTS:
     
     VOICES = {
@@ -147,8 +196,8 @@ class VettanTTS:
 
         if current_chunk:
             chunks.append(current_chunk.strip())
-        
-        return chunks
+
+        return [piece for chunk in chunks for piece in _hard_split(chunk, max_size)]
     
     def prepare_text_for_speech(self, markdown_text: str) -> str:
         """Strip markdown so it reads naturally. Doesn't truncate."""
@@ -160,6 +209,7 @@ class VettanTTS:
         text = re.sub(r'\*([^\*]+)\*', r'\1', text)
         text = re.sub(r'^\s*[-*•]\d*\.?\s+', '', text, flags=re.MULTILINE)
         text = re.sub(r'\[Source:[^\]]+\]', '', text)
+        text = _speak_tables(text)
         text = re.sub(r'```[^`]*```', '', text)
         text = re.sub(r'`([^`]+)`', r'\1', text)
 

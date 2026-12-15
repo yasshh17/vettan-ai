@@ -269,4 +269,42 @@ describe("inline citation resolution", () => {
 
     expect(container.querySelectorAll("[data-unverified-citation]")).toHaveLength(0)
   })
+  it("checks a citation inside a table cell like any other", () => {
+    const content = [
+      "| Finding | Source |",
+      "|---------|--------|",
+      "| 76% effective | [Source](https://www.cdc.gov/rsv/vaccines/older-adults.html) |",
+      "| 82% effective | [Source: domain.com] |",
+    ].join("\n")
+
+    const { container } = render(<AnswerBody content={content} citations={CITATIONS} />)
+
+    expect(container.querySelector("td a")?.getAttribute("href")).toBe(
+      "https://www.cdc.gov/rsv/vaccines/older-adults.html"
+    )
+    expect(container.querySelectorAll("td [data-unverified-citation]")).toHaveLength(1)
+  })
+
+  it("leaves a footnote reference and its back-reference alone", () => {
+    const { container } = render(
+      <AnswerBody
+        content={"A claim.[^1]\n\n[^1]: The note."}
+        citations={CITATIONS}
+      />
+    )
+
+    expect(container.querySelectorAll("a").length).toBeGreaterThan(0)
+    expect(container.querySelectorAll("[data-unverified-citation]")).toHaveLength(0)
+  })
+
+  it.each([
+    ["an empty anchor", "76% effective [Source](#)."],
+    ["a made-up anchor", "76% effective [Source](#cdc.gov)."],
+    ["a mail link", "76% effective [Source](mailto:a@b.co)."],
+  ])("does not let %s pass as a verified citation", (_name, content) => {
+    const { container } = render(<AnswerBody content={content} citations={CITATIONS} />)
+
+    expect(container.querySelectorAll("a")).toHaveLength(0)
+    expect(container.querySelectorAll("[data-unverified-citation]")).toHaveLength(1)
+  })
 })

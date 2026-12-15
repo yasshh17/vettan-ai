@@ -25,6 +25,7 @@ import {
   type PendingQuestion,
 } from "@/lib/pending-question"
 import { createClient } from "@/lib/supabase/client"
+import { trimIncompleteMarkdown } from "@/lib/streaming-markdown"
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
 
@@ -59,32 +60,17 @@ interface ResearchResult {
   messages: Message[]
 }
 
-/** Hide half-written markdown so it doesn't flash as raw syntax while streaming. */
-function trimIncompleteMarkdown(text: string): string {
-  let out = text
-
-  const lastLinkStart = out.lastIndexOf("[")
-  if (lastLinkStart !== -1 && !/\]\([^)]*\)/.test(out.slice(lastLinkStart))) {
-    out = out.slice(0, lastLinkStart)
-  }
-
-  if ((out.match(/\*\*/g) || []).length % 2 === 1) {
-    out = out.slice(0, out.lastIndexOf("**"))
-  }
-
-  return out
-}
-
 const PROSE_CLASSES = `prose prose-invert max-w-none
   !text-gray-100
-  [&_p]:!text-gray-200 [&_p]:leading-relaxed [&_p]:text-[1.05rem]
+  [&_p]:!text-gray-200 [&_p]:leading-relaxed [&_p]:text-[1.05rem] [&_p]:mb-4
   [&_h1]:!text-white [&_h1]:font-bold [&_h1]:text-3xl
-  [&_h2]:!text-white [&_h2]:font-bold [&_h2]:text-2xl
-  [&_h3]:!text-white [&_h3]:font-bold [&_h3]:text-xl
+  [&_h2]:!text-white [&_h2]:font-bold [&_h2]:text-2xl [&_h2]:mt-8 [&_h2]:mb-3 [&_h2]:first:mt-0
+  [&_h3]:!text-white [&_h3]:font-bold [&_h3]:text-xl [&_h3]:mt-6 [&_h3]:mb-2
   [&_a]:!text-indigo-400 [&_a]:no-underline hover:[&_a]:!text-indigo-300 hover:[&_a]:underline
   [&_strong]:!text-white [&_strong]:font-bold
-  [&_ul]:!text-gray-200 [&_ol]:!text-gray-200
-  [&_li]:!text-gray-200 [&_li]:marker:!text-gray-500
+  [&_ul]:!text-gray-200 [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-4 [&_ul]:space-y-1.5
+  [&_ol]:!text-gray-200 [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:my-4 [&_ol]:space-y-1.5
+  [&_li]:!text-gray-200 [&_li]:marker:!text-gray-500 [&_li>p]:mb-0
   [&_code]:!text-indigo-300 [&_code]:bg-neutral-800/80 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded-md [&_code]:before:content-none [&_code]:after:content-none
   [&_pre]:bg-neutral-900 [&_pre]:border [&_pre]:border-neutral-800 [&_pre]:p-4 [&_pre]:rounded-xl
   [&_blockquote]:border-l-4 [&_blockquote]:!border-indigo-500 [&_blockquote]:!text-gray-300 [&_blockquote]:pl-4 [&_blockquote]:italic
