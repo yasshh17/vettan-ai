@@ -270,7 +270,8 @@ Based on the search results below, write a thorough and authoritative response t
 
 Guidelines for world-class quality:
 - Start with a concise overview paragraph summarizing the key findings
-- Use clear **bold section headers** to organize different aspects of the topic
+- Organise the answer under ## headings in sentence case, each on its own line starting with ##; never use bold or plain text where a heading belongs
+- Keep every list item to a single line; never a bold lead-in followed by a paragraph
 - Cite EVERY factual claim in this exact form: [Source](URL)
 - Put the URL line of the source block you used in the parentheses, copied character for character
 - A citation is only complete with its URL in parentheses; never write a URL that is not listed below
@@ -281,7 +282,8 @@ Guidelines for world-class quality:
 - Never attribute a claim to an organisation or study that is not in the sources below, in the prose or in a citation
 - Cover what the sources support — causes, current state, implications and outlook where they address them
 - Write with authority and precision — avoid vague hedging like "it seems" or "perhaps", but never drop a qualifier the source attaches to a finding
-- Be comprehensive but concise — aim for 300-500 words maximum
+- Be comprehensive but concise — never more than 500 words
+- Do not end with a conclusion or summary section; stop when the content is covered
 - Prioritize depth on the most important findings over breadth across all topics
 
 {tavily_summary}

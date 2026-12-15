@@ -2,6 +2,7 @@
 
 import { Children, cloneElement, isValidElement, useMemo, type ReactNode } from "react"
 import ReactMarkdown, { type Components } from "react-markdown"
+import remarkGfm from "remark-gfm"
 
 import { citationKey } from "@/lib/citation-url"
 
@@ -107,6 +108,14 @@ export function AnswerBody({ content, citations }: AnswerBodyProps) {
   const components = useMemo<Components>(
     () => ({
       a({ href, children, node: _node, ...rest }) {
+        // remark marks the footnote links it generates; a model can't set these without raw HTML.
+        if ("data-footnote-ref" in rest || "data-footnote-backref" in rest) {
+          return (
+            <a href={href} {...rest}>
+              {children}
+            </a>
+          )
+        }
         const record = href ? byUrl.get(citationKey(href) ?? "") : undefined
         if (!record) return <UnverifiedCitation>{children}</UnverifiedCitation>
         // Never the model's own href or text: only the record was verified.
@@ -124,9 +133,37 @@ export function AnswerBody({ content, citations }: AnswerBodyProps) {
       h4: ({ children, node: _node, ...rest }) => <h4 {...rest}>{markBareCitations(children)}</h4>,
       h5: ({ children, node: _node, ...rest }) => <h5 {...rest}>{markBareCitations(children)}</h5>,
       h6: ({ children, node: _node, ...rest }) => <h6 {...rest}>{markBareCitations(children)}</h6>,
+      // min-w forces the wrapper to scroll rather than letting cells squash on a phone.
+      table: ({ children }) => (
+        <div className="my-6 overflow-x-auto rounded-[14px] border border-neutral-800">
+          <table className="w-full min-w-[560px] border-collapse text-[0.95rem] leading-[1.55] [&_tr:last-child_td]:border-b-0">
+            {children}
+          </table>
+        </div>
+      ),
+      th: ({ children, style }) => (
+        <th
+          scope="col"
+          style={style}
+          className="border-b border-neutral-800 bg-neutral-800/40 px-4 py-3 text-left text-[0.8rem] font-semibold uppercase tracking-[0.08em] !text-gray-300"
+        >
+          {markBareCitations(children)}
+        </th>
+      ),
+      td: ({ children, style }) => (
+        <td
+          style={style}
+          className="border-b border-neutral-800/70 px-4 py-3 align-top !text-gray-200 first:!text-white">
+          {markBareCitations(children)}
+        </td>
+      ),
     }),
     [byUrl]
   )
 
-  return <ReactMarkdown components={components}>{content}</ReactMarkdown>
+  return (
+    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      {content}
+    </ReactMarkdown>
+  )
 }

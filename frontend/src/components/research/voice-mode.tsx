@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { X, Mic, MicOff } from 'lucide-react'
 import { refreshHistory } from '@/lib/api'
 import { authFetch } from '@/lib/auth-fetch'
+import { toSpeechText } from '@/lib/speech-text'
 
 type VoiceState = 'idle' | 'listening' | 'processing' | 'speaking'
 
@@ -74,7 +75,7 @@ export function VoiceMode({ isOpen, onClose }: VoiceModeProps) {
   const speakResponse = async (text: string) => {
     setState('speaking')
 
-    const utterance = new SpeechSynthesisUtterance(text)
+    const utterance = new SpeechSynthesisUtterance(toSpeechText(text))
     utterance.rate = 1.1
     utterance.pitch = 1.0
     utterance.volume = 1.0

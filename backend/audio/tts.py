@@ -10,6 +10,73 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+_UNESCAPED_PIPE = re.compile(r'(?<!\\)\|')
+_DELIMITER_CELL = re.compile(r':?-+:?')
+_STRAY_DELIMITER_CELL = re.compile(r':?-{3,}:?')
+
+
+def _split_cells(line: str) -> List[str]:
+    row = line.strip(' \t\r')
+    if row.startswith('|'):
+        row = row[1:]
+    if row.endswith('|') and not row.endswith('\\|'):
+        row = row[:-1]
+    return [cell.replace('\\|', '|').strip(' \t\r') for cell in _UNESCAPED_PIPE.split(row)]
+
+
+def _is_delimiter_row(line: str, width: int) -> bool:
+    cells = _split_cells(line)
+    return (bool(_UNESCAPED_PIPE.search(line)) and len(cells) == width
+            and all(_DELIMITER_CELL.fullmatch(cell) for cell in cells))
+
+
+def _speak_tables(text: str) -> str:
+    """Each value is spoken with its column's name, or the listener can't tell TCP's from UDP's."""
+    lines = text.split('\n')
+    out: List[str] = []
+    headers: Optional[List[str]] = None
+    skip = False
+    for i, line in enumerate(lines):
+        if skip:
+            skip = False
+            continue
+        if not _UNESCAPED_PIPE.search(line):
+            headers = None
+            out.append(line)
+            continue
+        cells = _split_cells(line)
+        stray = all(_STRAY_DELIMITER_CELL.fullmatch(cell) for cell in cells)
+        if headers is None:
+            if i + 1 < len(lines) and _is_delimiter_row(lines[i + 1], len(cells)):
+                headers, skip = cells, True
+                continue
+            if stray:
+                continue
+            if not re.match(r'[ \t]*\|', line):
+                out.append(line)
+                continue
+        if not any(cells):
+            continue
+        spoken = []
+        for n, cell in enumerate(cells):
+            value = 'none' if not cell or re.fullmatch(r'-+', cell) else cell
+            label = headers[n] if headers and n < len(headers) else ''
+            spoken.append(f"{label}: {value}" if label else value)
+        out.append('. '.join(spoken) + '.')
+    return '\n'.join(out)
+
+
+def _hard_split(chunk: str, max_size: int) -> List[str]:
+    pieces: List[str] = []
+    while len(chunk) > max_size:
+        cut = chunk.rfind(' ', 0, max_size)
+        cut = cut if cut > 0 else max_size
+        pieces.append(chunk[:cut].strip())
+        chunk = chunk[cut:].strip()
+    pieces.append(chunk)
+    return pieces
+
+
 class VettanTTS:
     
     VOICES = {
@@ -147,8 +214,8 @@ class VettanTTS:
 
         if current_chunk:
             chunks.append(current_chunk.strip())
-        
-        return chunks
+
+        return [piece for chunk in chunks for piece in _hard_split(chunk, max_size)]
     
     def prepare_text_for_speech(self, markdown_text: str) -> str:
         """Strip markdown so it reads naturally. Doesn't truncate."""
@@ -156,18 +223,20 @@ class VettanTTS:
         
         text = re.sub(r'^#+\s+', '', text, flags=re.MULTILINE)
         text = re.sub(r'\[([^\]]+)\]\([^\)]+\)', r'\1', text)
+        text = re.sub(r'\[Source:[^\]]+\]', '', text)
+        text = re.sub(r'^[ \t]*[-*•][ \t]+', '', text, flags=re.MULTILINE)
+        text = re.sub(r'```[^`]*```', '', text)
         text = re.sub(r'\*\*([^\*]+)\*\*', r'\1', text)
         text = re.sub(r'\*([^\*]+)\*', r'\1', text)
-        text = re.sub(r'^\s*[-*•]\d*\.?\s+', '', text, flags=re.MULTILINE)
-        text = re.sub(r'\[Source:[^\]]+\]', '', text)
-        text = re.sub(r'```[^`]*```', '', text)
         text = re.sub(r'`([^`]+)`', r'\1', text)
+        text = _speak_tables(text)
 
         # Keep paragraph breaks; chunking splits on them.
         text = re.sub(r'\n{3,}', '\n\n', text)
         text = re.sub(r'[ \t]+', ' ', text)
 
-        text = f"Here is your Vettan AI research report. {text.strip()}"
+        body = text.strip(' \t\r\n')
+        text = f"Here is your Vettan AI research report. {body}"
         
         return text
     
