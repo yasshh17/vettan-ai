@@ -1,0 +1,102 @@
+[
+ {
+  "name": "table with column names",
+  "input": "| Property | TCP | UDP |\n|---|---|---|\n| Connection | Handshake first | None |",
+  "spoken": "Property: Connection. TCP: Handshake first. UDP: None."
+ },
+ {
+  "name": "empty cell is said",
+  "input": "| Property | TCP | UDP |\n|---|---|---|\n| Ordering | | Not guaranteed |",
+  "spoken": "Property: Ordering. TCP: none. UDP: Not guaranteed."
+ },
+ {
+  "name": "data row of single dashes",
+  "input": "| A | B |\n|---|---|\n| - | - |\n| x | y |",
+  "spoken": "A: none. B: none.\nA: x. B: y."
+ },
+ {
+  "name": "escaped pipe stays in its cell",
+  "input": "| Cmd | Meaning |\n|---|---|\n| a \\| b | either |",
+  "spoken": "Cmd: a | b. Meaning: either."
+ },
+ {
+  "name": "table without outer pipes",
+  "input": "Property | TCP | UDP\n--|--|--\nConnection | Handshake | None",
+  "spoken": "Property: Connection. TCP: Handshake. UDP: None."
+ },
+ {
+  "name": "header and delimiter only",
+  "input": "| A | B |\n|---|---|",
+  "spoken": ""
+ },
+ {
+  "name": "prose line that contains a pipe",
+  "input": "Use a | b to pipe output.",
+  "spoken": "Use a | b to pipe output."
+ },
+ {
+  "name": "table between paragraphs",
+  "input": "Intro.\n\n| H1 | H2 |\n|:--|--:|\n| 1 | 2 |\n\nAfter the table.",
+  "spoken": "Intro.\n\nH1: 1. H2: 2.\n\nAfter the table."
+ },
+ {
+  "name": "row that held only a citation",
+  "input": "| Property | TCP |\n|---|---|\n| [Source: cdc.gov] | |\n| Speed | Slower |",
+  "spoken": "Property: Speed. TCP: Slower."
+ },
+ {
+  "name": "blank line before a bullet list",
+  "input": "Intro.\n\n- first\n- second",
+  "spoken": "Intro.\n\nfirst\nsecond"
+ },
+ {
+  "name": "a minus sign is not a bullet",
+  "input": "-5 degrees today",
+  "spoken": "-5 degrees today"
+ },
+ {
+  "name": "a bare dash line keeps its paragraph pause",
+  "input": "Intro.\n\n-\n\nNext para",
+  "spoken": "Intro.\n\n-\n\nNext para"
+ },
+ {
+  "name": "CRLF table",
+  "input": "| A | B |\r\n|---|---|\r\n| 1 | 2 |",
+  "spoken": "A: 1. B: 2."
+ },
+ {
+  "name": "empty corner header leaves the first cell unlabelled",
+  "input": "| | TCP |\n|---|---|\n| - n/a | yes |",
+  "spoken": "- n/a. TCP: yes."
+ },
+ {
+  "name": "bold and italic inside cells",
+  "input": "| A | B |\n|---|---|\n| **x** | *y* |",
+  "spoken": "A: x. B: y."
+ },
+ {
+  "name": "headings and links",
+  "input": "## Title\n\nSee [the study](https://x.example/a) now.",
+  "spoken": "Title\n\nSee the study now."
+ },
+ {
+  "name": "bare citation leaves one space",
+  "input": "It was 82% effective [Source: cdc.gov] last season.",
+  "spoken": "It was 82% effective last season."
+ },
+ {
+  "name": "a year followed by a full stop is not a list",
+  "input": "2024. was the first season.",
+  "spoken": "2024. was the first season."
+ },
+ {
+  "name": "star bullets",
+  "input": "* item one\n* item two",
+  "spoken": "item one\nitem two"
+ },
+ {
+  "name": "delimiter narrower than the header is not a table",
+  "input": "| A | B | C |\n|--|--|\n| 1 | 2 | 3 |",
+  "spoken": "A. B. C.\nnone. none.\n1. 2. 3."
+ }
+]

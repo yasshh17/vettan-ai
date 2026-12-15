@@ -92,21 +92,45 @@ speech = tts.prepare_text_for_speech(ANSWER)
 check("no pipe characters survive", "|" not in speech, speech[:160])
 check("no delimiter row survives", "---" not in speech, speech[:160])
 check("each value is spoken with the column it belongs to",
-      "Connection. TCP: Handshake first. UDP: None." in speech
-      and "Ordering. TCP: Guaranteed. UDP: Not guaranteed." in speech, speech[:300])
+      "Property: Connection. TCP: Handshake first. UDP: None." in speech
+      and "Property: Ordering. TCP: Guaranteed. UDP: Not guaranteed." in speech, speech[:300])
 check("an empty cell is said, not skipped, so columns can't shift",
-      "Ordering. TCP: none. UDP: Not guaranteed." in tts.prepare_text_for_speech(
+      "Property: Ordering. TCP: none. UDP: Not guaranteed." in tts.prepare_text_for_speech(
           "| Property | TCP | UDP |\n|---|---|---|\n| Ordering | | Not guaranteed |"))
 ends_on_delimiter = tts.prepare_text_for_speech("| A | B |\n|---|---|")
 check("a delimiter row that ends the text is stripped",
       "---" not in ends_on_delimiter and "|" not in ends_on_delimiter, ends_on_delimiter)
 citation_row = tts.prepare_text_for_speech(
     "| Property | TCP |\n|---|---|\n| [Source: cdc.gov] | |\n| Speed | Slower |")
+dash_row = tts.prepare_text_for_speech("| A | B |\n|---|---|\n| - | - |\n| x | y |")
+check("a data row of single dashes is spoken, not mistaken for the delimiter",
+      "A: none. B: none." in dash_row and "A: x. B: y." in dash_row, dash_row)
+escaped = tts.prepare_text_for_speech("| Cmd | Meaning |\n|---|---|\n| a \\| b | either |")
+check("an escaped pipe stays inside its cell",
+      "Cmd: a | b. Meaning: either." in escaped, escaped)
+no_outer = tts.prepare_text_for_speech("Property | TCP | UDP\n--|--|--\nConnection | Handshake | None")
+check("a table written without outer pipes is spoken with its column names",
+      "Property: Connection. TCP: Handshake. UDP: None." in no_outer and "--" not in no_outer, no_outer)
+bullets = tts.prepare_text_for_speech("Intro.\n\n- first\n- second")
+check("the blank line before a bullet list survives",
+      "Intro.\n\nfirst\nsecond" in bullets, repr(bullets))
 check("a row that held only a citation is not read as an empty sentence",
-      "Speed. TCP: Slower." in citation_row and ".\n." not in citation_row and "Source" not in citation_row,
+      "Property: Speed. TCP: Slower." in citation_row and ".\n." not in citation_row and "Source" not in citation_row,
       citation_row)
 check("the surrounding prose is untouched", "Pick TCP when every byte matters." in speech)
 check("headings are still read as sentences", "How they differ" in speech and "#" not in speech)
+
+
+# ---------------------------------------------------------------------------
+print("\n[2b] The shared speech cases (the browser helper must satisfy the same file)")
+
+import json as _json  # noqa: E402
+
+PREFIX = "Here is your Vettan AI research report. "
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "speech_cases.json")) as fh:
+    for case in _json.load(fh):
+        got = tts.prepare_text_for_speech(case["input"])[len(PREFIX):]
+        check(f"speech: {case['name']}", got == case["spoken"], f"{got!r} != {case['spoken']!r}")
 
 
 # ---------------------------------------------------------------------------

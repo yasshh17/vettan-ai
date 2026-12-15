@@ -16,8 +16,6 @@ interface AnswerBodyProps {
   citations: Citation[]
 }
 
-const FOOTNOTE_HREF = /^#user-content-fn(ref)?-/
-
 // A citation written without its URL stays plain text and never reaches the `a` override.
 const BARE_CITATION = /\[Source\b[^\]]*\]/g
 
@@ -110,8 +108,8 @@ export function AnswerBody({ content, citations }: AnswerBodyProps) {
   const components = useMemo<Components>(
     () => ({
       a({ href, children, node: _node, ...rest }) {
-        // Only GFM's own footnote links make no provenance claim; any other anchor could pose as a citation.
-        if (href && FOOTNOTE_HREF.test(href)) {
+        // remark marks the footnote links it generates; a model can't set these without raw HTML.
+        if ("data-footnote-ref" in rest || "data-footnote-backref" in rest) {
           return (
             <a href={href} {...rest}>
               {children}

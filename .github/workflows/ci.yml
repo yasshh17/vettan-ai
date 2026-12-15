@@ -156,6 +156,9 @@ jobs:
       - name: Admin client tests
         run: python tests/test_supabase_admin_client.py
 
+      - name: Answer structure tests
+        run: python tests/test_answer_structure.py
+
       - name: Every test file runs in CI
         # test_supabase_admin_client.py sat unrun for months; a new suite must get a step above.
         run: |

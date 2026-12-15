@@ -10,16 +10,24 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def _cells(line: str) -> List[str]:
-    return [cell.strip() for cell in re.sub(r'^\||\|$', '', line.strip()).split('|')]
+_UNESCAPED_PIPE = re.compile(r'(?<!\\)\|')
+_DELIMITER_CELL = re.compile(r':?-+:?')
+_STRAY_DELIMITER_CELL = re.compile(r':?-{3,}:?')
 
 
-def _is_table_row(line: str) -> bool:
-    return bool(re.match(r'^\s*\|', line))
+def _split_cells(line: str) -> List[str]:
+    row = line.strip(' \t\r')
+    if row.startswith('|'):
+        row = row[1:]
+    if row.endswith('|') and not row.endswith('\\|'):
+        row = row[:-1]
+    return [cell.replace('\\|', '|').strip(' \t\r') for cell in _UNESCAPED_PIPE.split(row)]
 
 
-def _is_delimiter_row(line: str) -> bool:
-    return _is_table_row(line) and '-' in line and bool(re.fullmatch(r'[\s|:-]+', line))
+def _is_delimiter_row(line: str, width: int) -> bool:
+    cells = _split_cells(line)
+    return (bool(_UNESCAPED_PIPE.search(line)) and len(cells) == width
+            and all(_DELIMITER_CELL.fullmatch(cell) for cell in cells))
 
 
 def _speak_tables(text: str) -> str:
@@ -27,24 +35,34 @@ def _speak_tables(text: str) -> str:
     lines = text.split('\n')
     out: List[str] = []
     headers: Optional[List[str]] = None
+    skip = False
     for i, line in enumerate(lines):
-        if not _is_table_row(line):
+        if skip:
+            skip = False
+            continue
+        if not _UNESCAPED_PIPE.search(line):
             headers = None
             out.append(line)
-        elif _is_delimiter_row(line):
             continue
-        elif headers is None and i + 1 < len(lines) and _is_delimiter_row(lines[i + 1]):
-            headers = _cells(line)
-        else:
-            row = _cells(line)
-            if not any(row):
+        cells = _split_cells(line)
+        stray = all(_STRAY_DELIMITER_CELL.fullmatch(cell) for cell in cells)
+        if headers is None:
+            if i + 1 < len(lines) and _is_delimiter_row(lines[i + 1], len(cells)):
+                headers, skip = cells, True
                 continue
-            spoken = [
-                (cell or 'none') if n == 0 or n >= len(headers or []) or not headers[n]
-                else f"{headers[n]}: {cell or 'none'}"
-                for n, cell in enumerate(row)
-            ]
-            out.append('. '.join(spoken) + '.')
+            if stray:
+                continue
+            if not re.match(r'[ \t]*\|', line):
+                out.append(line)
+                continue
+        if not any(cells):
+            continue
+        spoken = []
+        for n, cell in enumerate(cells):
+            value = 'none' if not cell or re.fullmatch(r'-+', cell) else cell
+            label = headers[n] if headers and n < len(headers) else ''
+            spoken.append(f"{label}: {value}" if label else value)
+        out.append('. '.join(spoken) + '.')
     return '\n'.join(out)
 
 
@@ -205,19 +223,20 @@ class VettanTTS:
         
         text = re.sub(r'^#+\s+', '', text, flags=re.MULTILINE)
         text = re.sub(r'\[([^\]]+)\]\([^\)]+\)', r'\1', text)
+        text = re.sub(r'\[Source:[^\]]+\]', '', text)
+        text = re.sub(r'^[ \t]*[-*•][ \t]+', '', text, flags=re.MULTILINE)
+        text = re.sub(r'```[^`]*```', '', text)
         text = re.sub(r'\*\*([^\*]+)\*\*', r'\1', text)
         text = re.sub(r'\*([^\*]+)\*', r'\1', text)
-        text = re.sub(r'^\s*[-*•]\d*\.?\s+', '', text, flags=re.MULTILINE)
-        text = re.sub(r'\[Source:[^\]]+\]', '', text)
-        text = _speak_tables(text)
-        text = re.sub(r'```[^`]*```', '', text)
         text = re.sub(r'`([^`]+)`', r'\1', text)
+        text = _speak_tables(text)
 
         # Keep paragraph breaks; chunking splits on them.
         text = re.sub(r'\n{3,}', '\n\n', text)
         text = re.sub(r'[ \t]+', ' ', text)
 
-        text = f"Here is your Vettan AI research report. {text.strip()}"
+        body = text.strip(' \t\r\n')
+        text = f"Here is your Vettan AI research report. {body}"
         
         return text
     
