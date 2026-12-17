@@ -13,6 +13,7 @@ import collections
 import datetime
 import os
 import re
+import shlex
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "hooks"))
@@ -37,6 +38,17 @@ VERIFICATION_HEADS = ("python", "python3")
 
 # A suite covers the code as it stood when it ran. These change it.
 EDITORS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+
+# Scratch space: commit messages and patch files go here, and none of it is code a suite covers.
+SCRATCH_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/", "/dev/",
+                    "$TMPDIR", "${TMPDIR", "~/.claude/", "$HOME/.claude/")
+
+INLINE_WRITE = re.compile(r"""open\([^)]*,\s*["'][wax]|\.write_(?:text|bytes)\(|"""
+                          r"""(?:writeFile|appendFile)(?:Sync)?\(""")
+STRING_LITERAL = re.compile(r"""(["'])([^"'\s]+)\1""")
+
+ASSIGNMENT = re.compile(r"""(?:^|[\s;&|(])([A-Za-z_]\w*)=(?:"([^"]*)"|'([^']*)'|([^\s;&|)]+))""")
+VARIABLE = re.compile(r"\$\{?([A-Za-z_]\w*)\}?")
 
 # The repo's own convention, so `latest_test_data.py` isn't mistaken for a suite.
 TEST_FILE = re.compile(r"^(test_.+|.+_test)\.py$")
@@ -93,6 +105,9 @@ def commit_after_verification(session, context=None):
             continue
         if call.name != "Bash":
             continue
+        # Cleared before this call's own commands are read, so "write, then run the suite" holds.
+        if _bash_edits(call.arg):
+            verified_at = None
         for argv in _argvs(call.arg):
             if _is_verification(argv):
                 # A red suite proves the opposite of done, and cancels an earlier green one
@@ -294,6 +309,81 @@ def _is_verification(argv):
     if head == "playwright":
         return rest[:1] == ["test"]
     return head == "vitest"
+
+
+def _bash_edits(command, depth=0):
+    """Whether one Bash call writes a file outside scratch space."""
+    argvs = _argvs(command)
+    # Relative paths are only known to be scratch when every `cd` in the call went there.
+    dirs = [argv[1] for argv in argvs if argv[:1] == ["cd"] and len(argv) > 1]
+    in_scratch = bool(dirs) and all(_is_scratch_path(d) for d in dirs)
+
+    # Sessions keep the scratchpad in a variable (S=/private/tmp/...), so `$S/x` is resolved first.
+    assigned = dict((m.group(1), next(g for g in m.groups()[1:] if g is not None))
+                    for m in ASSIGNMENT.finditer(command))
+
+    def _is_scratch(path):
+        path = VARIABLE.sub(lambda m: assigned.get(m.group(1), m.group(0)), path)
+        return _is_scratch_path(path) if path.startswith(("/", "~", "$")) else in_scratch
+
+    if any(not _is_scratch(target) for target in _redirect_targets(command)):
+        return True
+    for argv in argvs:
+        if not argv:
+            continue
+        head, rest = os.path.basename(argv[0]), argv[1:]
+        operands = [a for a in rest if not a.startswith("-")]
+        if head in one_way_doors.SHELLS and depth < 3:
+            body = _shell_body(argv)
+            if body and _bash_edits(body, depth + 1):
+                return True
+        elif head == "tee":
+            if any(not _is_scratch(p) for p in operands):
+                return True
+        elif head in ("sed", "perl"):
+            if any(a.startswith("-") and not a.startswith("--") and "i" in a or a == "--in-place"
+                   for a in rest):
+                return True
+        elif head == "patch":
+            if "--dry-run" not in rest:
+                return True
+        elif head in ("cp", "mv"):
+            if operands and not _is_scratch(operands[-1]):
+                return True
+        elif head == "git":
+            sub, git_rest = one_way_doors._git_sub(rest)
+            if sub == "apply" and not {"--cached", "--check", "--stat"} & set(git_rest):
+                return True
+        elif head in INTERPRETERS and INLINE_WRITE.search(command):
+            # The code sits in a heredoc or a quoted string, so its paths are read off the raw text.
+            literals = [m.group(2) for m in STRING_LITERAL.finditer(command)]
+            paths = [s for s in literals if "/" in s or re.search(r"\.\w{1,5}$", s)]
+            if any(not _is_scratch(p) for p in paths):
+                return True
+    return False
+
+
+def _redirect_targets(command):
+    """Files a `>` or `>>` writes. The hook's tokenizer drops these, so they're lexed again here."""
+    lex = shlex.shlex(one_way_doors._strip_heredocs(command), posix=True,
+                      punctuation_chars=one_way_doors.OPERATOR_CHARS)
+    lex.whitespace = " \t\r"
+    lex.whitespace_split = True
+    try:
+        tokens = list(lex)
+    except ValueError:
+        return []
+    targets = []
+    for position, token in enumerate(tokens[:-1]):
+        if ">" in token and all(c in one_way_doors.OPERATOR_CHARS for c in token):
+            target = tokens[position + 1]
+            if not target.isdigit() and target != "-":
+                targets.append(target)
+    return targets
+
+
+def _is_scratch_path(path):
+    return path.startswith(SCRATCH_PREFIXES + (os.path.expanduser("~/.claude/"),))
 
 
 def _is_pr_create(argv):

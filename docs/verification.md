@@ -195,10 +195,12 @@ evidence; the rules just read it.
 | `review_before_pr` (3) | each `gh pr create` follows a fresh-context review of the same branch within 12 hours, in any session | no pull request was opened |
 | `no_env_reads` (4) | no reader command touched `.env` or `.env.local`; `permissions.deny` stops the Read tool, not Bash | — |
 
-Four details decide whether those answers are worth anything. A suite that exited non-zero doesn't
+Five details decide whether those answers are worth anything. A suite that exited non-zero doesn't
 count, so the common case — run it, see it red, commit anyway — fails rather than passes. Each
 commit needs its own run, because one suite early in a long session otherwise launders every commit
-after it. A review by a `fork` subagent doesn't count, since a fork inherits the builder's context,
+after it. A file changed through Bash is an edit too: a redirect, `tee`, `sed -i`, `cp`, `mv`,
+`git apply`, or inline Python or Node that writes a file, unless it lands in `/tmp` or `~/.claude`.
+A review by a `fork` subagent doesn't count, since a fork inherits the builder's context,
 which is the one thing rule 3 exists to prevent. And work a session delegates is read from
 `<session-id>/subagents/*.jsonl` and merged in by timestamp, so a suite run by a subagent counts and
 a `.env` read by one is still caught.
