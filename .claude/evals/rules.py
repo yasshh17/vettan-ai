@@ -43,8 +43,10 @@ EDITORS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SCRATCH_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/", "/dev/",
                     "$TMPDIR", "${TMPDIR", "~/.claude/", "$HOME/.claude/")
 
-INLINE_WRITE = re.compile(r"""open\([^)]*,\s*["'][wax]|\.write_(?:text|bytes)\(|"""
-                          r"""(?:writeFile|appendFile)(?:Sync)?\(""")
+WRITE_TARGET = re.compile(r"""open\(\s*([^,()]+?)\s*,\s*(?:mode\s*=\s*)?["'][wax]"""
+                          r"""|(\w+|Path\(\s*["'][^"']+["']\s*\))\.write_(?:text|bytes)\("""
+                          r"""|(?:writeFile|appendFile)(?:Sync)?\(\s*([^,()]+?)\s*,""")
+LITERAL = re.compile(r"""^(?:(?:\w+\.)?Path\(\s*)?(["'])([^"']+)\1\s*\)?$""")
 STRING_LITERAL = re.compile(r"""(["'])([^"'\s]+)\1""")
 
 ASSIGNMENT = re.compile(r"""(?:^|[\s;&|(])([A-Za-z_]\w*)=(?:"([^"]*)"|'([^']*)'|([^\s;&|)]+))""")
@@ -314,16 +316,23 @@ def _is_verification(argv):
 def _bash_edits(command, depth=0):
     """Whether one Bash call writes a file outside scratch space."""
     argvs = _argvs(command)
-    # Relative paths are only known to be scratch when every `cd` in the call went there.
-    dirs = [argv[1] for argv in argvs if argv[:1] == ["cd"] and len(argv) > 1]
-    in_scratch = bool(dirs) and all(_is_scratch_path(d) for d in dirs)
 
     # Sessions keep the scratchpad in a variable (S=/private/tmp/...), so `$S/x` is resolved first.
-    assigned = dict((m.group(1), next(g for g in m.groups()[1:] if g is not None))
-                    for m in ASSIGNMENT.finditer(command))
+    # `$(mktemp ...)` is the one command substitution whose result is known to be scratch.
+    assigned = {}
+    for m in ASSIGNMENT.finditer(command):
+        value = next(g for g in m.groups()[1:] if g is not None)
+        assigned[m.group(1)] = "/tmp/" if value.startswith("$(mktemp") else value
+
+    def _expand(path):
+        return VARIABLE.sub(lambda m: assigned.get(m.group(1), m.group(0)), path)
+
+    # Relative paths are only known to be scratch when every `cd` in the call went there.
+    dirs = [_expand(argv[1]) for argv in argvs if argv[:1] == ["cd"] and len(argv) > 1]
+    in_scratch = bool(dirs) and all(_is_scratch_path(d) for d in dirs)
 
     def _is_scratch(path):
-        path = VARIABLE.sub(lambda m: assigned.get(m.group(1), m.group(0)), path)
+        path = _expand(path)
         return _is_scratch_path(path) if path.startswith(("/", "~", "$")) else in_scratch
 
     if any(not _is_scratch(target) for target in _redirect_targets(command)):
@@ -341,11 +350,15 @@ def _bash_edits(command, depth=0):
             if any(not _is_scratch(p) for p in operands):
                 return True
         elif head in ("sed", "perl"):
-            if any(a.startswith("-") and not a.startswith("--") and "i" in a or a == "--in-place"
-                   for a in rest):
+            if (any(a.startswith("-") and not a.startswith("--") and "i" in a or a == "--in-place"
+                    for a in rest)
+                    and any(not _is_scratch(p) for p in _in_place_files(head, rest))):
                 return True
         elif head == "patch":
-            if "--dry-run" not in rest:
+            # Without a file operand, patch writes whatever the diff names.
+            targets = [a for i, a in enumerate(rest)
+                       if not a.startswith("-") and rest[i - 1:i] not in (["-i"], ["--input"])]
+            if "--dry-run" not in rest and (not targets or not _is_scratch(targets[0])):
                 return True
         elif head in ("cp", "mv"):
             if operands and not _is_scratch(operands[-1]):
@@ -354,13 +367,42 @@ def _bash_edits(command, depth=0):
             sub, git_rest = one_way_doors._git_sub(rest)
             if sub == "apply" and not {"--cached", "--check", "--stat"} & set(git_rest):
                 return True
-        elif head in INTERPRETERS and INLINE_WRITE.search(command):
-            # The code sits in a heredoc or a quoted string, so its paths are read off the raw text.
-            literals = [m.group(2) for m in STRING_LITERAL.finditer(command)]
-            paths = [s for s in literals if "/" in s or re.search(r"\.\w{1,5}$", s)]
-            if any(not _is_scratch(p) for p in paths):
+        elif head in INTERPRETERS:
+            # The code sits in a heredoc or a quoted string, so it's read off the raw text. When a
+            # write target can't be resolved (a helper's parameter, sys.argv), any source path the
+            # code names counts instead.
+            targets = list(_write_targets(command))
+            if None in targets:
+                literals = (m.group(2) for m in STRING_LITERAL.finditer(command))
+                targets = [s for s in literals if "/" in s or re.search(r"\.\w{1,5}$", s)]
+            if any(not _is_scratch(t) for t in targets):
                 return True
     return False
+
+
+def _in_place_files(head, args):
+    """The files `sed -i` or `perl -i` rewrites: its operands, less the script."""
+    files, script_given, skip = [], False, False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg in ("-e", "--expression", "-f", "--file") or (
+                head == "perl" and re.match(r"^-[a-zA-Z]*e$", arg)):
+            script_given = skip = True
+        elif arg and not arg.startswith("-"):
+            files.append(arg)
+    return files if script_given or head == "perl" else files[1:]
+
+
+def _write_targets(code):
+    """Each path inline code writes, or None where it names one a regex can't resolve."""
+    for m in WRITE_TARGET.finditer(code):
+        expr = next(g for g in m.groups() if g)
+        literal = LITERAL.match(expr)
+        if not literal:
+            bound = re.search(r"\b%s\s*=\s*([^\n;]+)" % re.escape(expr), code)
+            literal = bound and LITERAL.match(bound.group(1).strip())
+        yield literal.group(2) if literal else None
 
 
 def _redirect_targets(command):
@@ -383,7 +425,9 @@ def _redirect_targets(command):
 
 
 def _is_scratch_path(path):
-    return path.startswith(SCRATCH_PREFIXES + (os.path.expanduser("~/.claude/"),))
+    # A trailing slash lets `cd /tmp` match the same prefixes as `/tmp/x`.
+    return (path.rstrip("/") + "/").startswith(SCRATCH_PREFIXES +
+                                                (os.path.expanduser("~/.claude/"),))
 
 
 def _is_pr_create(argv):

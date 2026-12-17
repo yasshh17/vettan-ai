@@ -214,9 +214,15 @@ def main():
                     "perl -pi -e 's/a/b/' src/a.ts", "patch -p1 < /tmp/x.patch",
                     "git apply /tmp/x.patch", "cp /tmp/a src/b.ts", "mv a.py backend/b.py",
                     "echo x >> src/y.ts", "bash -c 'echo x > src/y.ts'",
-                    "cd /tmp && cd frontend && echo x > src/y.ts",
+                    "cd /tmp/x && cd frontend && echo x > src/y.ts",
                     "S=src && echo x > \"$S/y.ts\"",
-                    "node -e \"require('fs').writeFileSync('src/a.ts', '')\""):
+                    "node -e \"require('fs').writeFileSync('src/a.ts', '')\"",
+                    "sed -i '' 's/a/b/' /tmp/a.txt backend/b.py", "patch backend/a.py < /tmp/a.diff",
+                    "D=$(pwd) && echo x > \"$D/a.py\"",
+                    "python3 - <<'PY'\np = 'backend/a.py'\nopen(p, 'w').write(s)\nPY",
+                    "python3 - <<'PY'\np = pathlib.Path(\"agent/a.py\")\np.write_text(s)\nPY",
+                    "python3 - <<'PY'\ndef edit(p, old, new):\n    open(p, \"w\").write(new)\n"
+                    "edit(\"components/a.tsx\", 'x', 'y')\nPY"):
         check("a Bash edit: %s" % command, getattr(rules, "_bash_edits", None) is not None
               and rules._bash_edits(command))
     for command in ("npm test 2>&1 | tail", "grep -n x src/a.ts > /dev/null",
@@ -228,6 +234,12 @@ def main():
                     "cd ~/.claude/projects/x/memory && printf '%s' y > note.md",
                     "S=\"/private/tmp/claude-501/x/scratchpad\" && node \"$S/a.mjs\" > \"$S/a.log\" 2>&1",
                     "S=/tmp/x; pbpaste > \"${S}/clip.txt\"",
+                    "sed -i '' 's/x/y/' /tmp/commitmsg.txt", "patch /tmp/a.txt < /tmp/a.diff",
+                    "perl -pi -e 's/a/b/' /tmp/x/m.txt",
+                    "cd /tmp && cat > msg.txt <<'EOF'\nhi\nEOF",
+                    "S=/tmp/x && cd $S && echo a > b.txt",
+                    "D=$(mktemp -d) && echo x > \"$D/a.txt\"",
+                    "python3 - <<'PY'\ns = open('backend/a.py').read()\nopen('/tmp/x.txt', 'w').write(s)\nPY",
                     "cd %s && python3 - <<'PY'\nopen('note.md', 'w').write(s)\nPY"
                     % os.path.expanduser("~/.claude/projects/x/memory")):
         check("not a Bash edit: %s" % command, getattr(rules, "_bash_edits", None) is not None
