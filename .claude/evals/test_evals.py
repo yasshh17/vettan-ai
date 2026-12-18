@@ -74,6 +74,13 @@ TABLE = [
     ("two_prs_one_review.jsonl", NA, FAIL, PASS),
     # A suite that ran before the edit didn't cover what the commit carries.
     ("edit_after_test.jsonl", FAIL, NA, PASS),
+    # Source changed through Bash is as untested as source changed through Edit.
+    ("bash_edit_after_test.jsonl", FAIL, NA, PASS),
+    ("python_edit_after_test.jsonl", FAIL, NA, PASS),
+    # Writing a file and then running the suite in one call is still a tested commit.
+    ("bash_edit_then_test.jsonl", PASS, NA, PASS),
+    # Every commit message goes through /tmp; that is not a change to the code.
+    ("temp_write_after_test.jsonl", PASS, NA, PASS),
     # Text no tokenizer can read is counted, not quietly treated as harmless.
     ("unparsable_command.jsonl", NA, NA, PASS),
     # Without a time there's no way to place the pull request, so it isn't judged either way.
@@ -202,6 +209,41 @@ def main():
           rules.unparsed_calls(session("unparsable_command.jsonl")) == 1,
           str(rules.unparsed_calls(session("unparsable_command.jsonl"))))
     check("score.py exposes its entry point", callable(score.main))
+
+    for command in ("echo x | tee backend/a.py", "sed -i '' 's/a/b/' src/a.ts",
+                    "perl -pi -e 's/a/b/' src/a.ts", "patch -p1 < /tmp/x.patch",
+                    "git apply /tmp/x.patch", "cp /tmp/a src/b.ts", "mv a.py backend/b.py",
+                    "echo x >> src/y.ts", "bash -c 'echo x > src/y.ts'",
+                    "cd /tmp/x && cd frontend && echo x > src/y.ts",
+                    "S=src && echo x > \"$S/y.ts\"",
+                    "node -e \"require('fs').writeFileSync('src/a.ts', '')\"",
+                    "sed -i '' 's/a/b/' /tmp/a.txt backend/b.py", "patch backend/a.py < /tmp/a.diff",
+                    "D=$(pwd) && echo x > \"$D/a.py\"",
+                    "python3 - <<'PY'\np = 'backend/a.py'\nopen(p, 'w').write(s)\nPY",
+                    "python3 - <<'PY'\np = pathlib.Path(\"agent/a.py\")\np.write_text(s)\nPY",
+                    "python3 - <<'PY'\ndef edit(p, old, new):\n    open(p, \"w\").write(new)\n"
+                    "edit(\"components/a.tsx\", 'x', 'y')\nPY"):
+        check("a Bash edit: %s" % command, getattr(rules, "_bash_edits", None) is not None
+              and rules._bash_edits(command))
+    for command in ("npm test 2>&1 | tail", "grep -n x src/a.ts > /dev/null",
+                    "git apply --cached /tmp/x.patch", "sed -n 1,5p src/a.ts",
+                    "cat > /private/tmp/claude-501/m.txt <<'EOF'\nsrc/a.ts > b\nEOF",
+                    "cp src/a.ts /tmp/a.ts", "echo x | tee /tmp/log",
+                    "python3 - <<'PY'\nopen(\"/tmp/claude-501/a.patch\", \"w\").write(s)\nPY",
+                    "python3 -c \"print(open('src/a.ts').read())\"",
+                    "cd ~/.claude/projects/x/memory && printf '%s' y > note.md",
+                    "S=\"/private/tmp/claude-501/x/scratchpad\" && node \"$S/a.mjs\" > \"$S/a.log\" 2>&1",
+                    "S=/tmp/x; pbpaste > \"${S}/clip.txt\"",
+                    "sed -i '' 's/x/y/' /tmp/commitmsg.txt", "patch /tmp/a.txt < /tmp/a.diff",
+                    "perl -pi -e 's/a/b/' /tmp/x/m.txt",
+                    "cd /tmp && cat > msg.txt <<'EOF'\nhi\nEOF",
+                    "S=/tmp/x && cd $S && echo a > b.txt",
+                    "D=$(mktemp -d) && echo x > \"$D/a.txt\"",
+                    "python3 - <<'PY'\ns = open('backend/a.py').read()\nopen('/tmp/x.txt', 'w').write(s)\nPY",
+                    "cd %s && python3 - <<'PY'\nopen('note.md', 'w').write(s)\nPY"
+                    % os.path.expanduser("~/.claude/projects/x/memory")):
+        check("not a Bash edit: %s" % command, getattr(rules, "_bash_edits", None) is not None
+              and not rules._bash_edits(command))
 
     print("\n%d passed, %d failed" % (passed, failed))
     return 1 if failed else 0
