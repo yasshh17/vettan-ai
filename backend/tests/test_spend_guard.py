@@ -398,7 +398,7 @@ check("  and the stream's slot is still released", main._research_slots.in_fligh
 
 
 class FakeTTS:
-    def prepare_text_for_speech(self, text):
+    def prepare_text_for_speech(self, text, intro=True):
         return text
 
     def generate_audio(self, text, voice):

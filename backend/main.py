@@ -212,6 +212,8 @@ class AudioRequest(BaseModel):
     # Matches VettanTTS.RECOMMENDED_MAX; TTS is billed per character.
     text: str = Field(..., min_length=1, max_length=15000)
     voice: Literal["nova", "alloy", "echo", "fable", "onyx", "shimmer"] = "nova"
+    # Voice mode speaks an answer in several calls and would hear the intro before each one.
+    intro: bool = True
 
 class UpdateSessionRequest(BaseModel):
     query: Optional[str] = None
@@ -1064,7 +1066,7 @@ async def generate_audio(
         logger.info(f"🎙️ Generating audio: {len(request.text)} chars, voice: {request.voice}")
         
         tts = get_tts()
-        speech_text = tts.prepare_text_for_speech(request.text)
+        speech_text = tts.prepare_text_for_speech(request.text, intro=request.intro)
 
         # The client sends this text, so it isn't necessarily an answer we generated.
         verdict = await moderation.check(speech_text, "audio", user.id)

@@ -217,7 +217,7 @@ class VettanTTS:
 
         return [piece for chunk in chunks for piece in _hard_split(chunk, max_size)]
     
-    def prepare_text_for_speech(self, markdown_text: str) -> str:
+    def prepare_text_for_speech(self, markdown_text: str, intro: bool = True) -> str:
         """Strip markdown so it reads naturally. Doesn't truncate."""
         text = re.sub(r'\r\n?', '\n', markdown_text)
         
@@ -236,9 +236,7 @@ class VettanTTS:
         text = re.sub(r'[ \t]+', ' ', text)
 
         body = text.strip(' \t\r\n')
-        text = f"Here is your Vettan AI research report. {body}"
-        
-        return text
+        return f"Here is your Vettan AI research report. {body}" if intro else body
     
     def estimate_cost(self, text: str) -> float:
         char_count = min(len(text), self.RECOMMENDED_MAX)
