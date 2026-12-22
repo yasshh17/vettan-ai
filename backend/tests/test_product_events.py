@@ -274,7 +274,7 @@ main.handle_followup_stream = _empty_stream
 
 
 class FakeTTS:
-    def prepare_text_for_speech(self, text):
+    def prepare_text_for_speech(self, text, intro=True):
         return text
 
     def generate_audio(self, text, voice):

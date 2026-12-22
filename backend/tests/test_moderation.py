@@ -191,6 +191,7 @@ print("\n[3] Endpoints")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import main  # noqa: E402
+from audio.tts import VettanTTS  # noqa: E402
 
 client = TestClient(main.app, raise_server_exceptions=False)
 
@@ -236,7 +237,7 @@ def _persist(*a, **k):
 
 
 class FakeTTS:
-    def prepare_text_for_speech(self, text):
+    def prepare_text_for_speech(self, text, intro=True):
         return text
 
     def generate_audio(self, text, voice):
@@ -368,6 +369,17 @@ check(f"/api/audio: flagged text -> 400 marked audio, no TTS, no charge -> {r.st
 store = reset()
 r = client.post("/api/audio", json={"text": "fine text"})
 check(f"/api/audio: clean text -> 200 -> {r.status_code}", r.status_code == 200 and calls["tts"] == 1)
+
+fake_prepare = FakeTTS.prepare_text_for_speech
+FakeTTS.prepare_text_for_speech = VettanTTS.prepare_text_for_speech
+store = reset()
+r = client.post("/api/audio", json={"text": "[Source: Reuters]", "intro": False})
+check(f"/api/audio: only a citation, no intro -> 400, no TTS, no charge -> {r.status_code}",
+      r.status_code == 400 and calls["tts"] == 0 and store.user_spent(ALICE) == 0)
+store = reset()
+r = client.post("/api/audio", json={"text": "[Source: Reuters]"})
+check(f"/api/audio: only a citation, with intro -> 200 -> {r.status_code}", r.status_code == 200 and calls["tts"] == 1)
+FakeTTS.prepare_text_for_speech = fake_prepare
 
 store = reset()
 moderation._moderate = _down

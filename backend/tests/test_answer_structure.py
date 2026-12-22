@@ -131,6 +131,14 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "
     for case in _json.load(fh):
         got = tts.prepare_text_for_speech(case["input"])[len(PREFIX):]
         check(f"speech: {case['name']}", got == case["spoken"], f"{got!r} != {case['spoken']!r}")
+        # Voice mode sends text the browser already prepared; a second pass may drop a leading dash
+        # but must not change a spoken word.
+        again = tts.prepare_text_for_speech(case["spoken"], intro=False)
+        check(f"speech words are stable when prepared twice: {case['name']}",
+              re.findall(r"\w+", again) == re.findall(r"\w+", case["spoken"]), f"{again!r}")
+
+check("intro=False leaves out the report intro",
+      tts.prepare_text_for_speech("Fusion joins nuclei.", intro=False) == "Fusion joins nuclei.")
 
 
 # ---------------------------------------------------------------------------
