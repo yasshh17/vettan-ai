@@ -11,6 +11,8 @@ import { track } from "@/lib/analytics"
 
 const API_URL = API_BASE_URL
 
+export const PAUSE_REPORT_AUDIO = "vettan:pause-report-audio"
+
 interface AudioPlayerProps {
   text: string
 }
@@ -63,6 +65,12 @@ export function AudioPlayer({ text }: AudioPlayerProps) {
     }
   }, [audioUrl])
   
+  useEffect(() => {
+    const pause = () => audioRef.current?.pause()
+    window.addEventListener(PAUSE_REPORT_AUDIO, pause)
+    return () => window.removeEventListener(PAUSE_REPORT_AUDIO, pause)
+  }, [])
+
   useEffect(() => {
     if (isReady) {
       setShowNotification(true)

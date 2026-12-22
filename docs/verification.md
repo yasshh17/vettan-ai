@@ -51,7 +51,7 @@ With the hook switched on, every Bash command a Claude Code agent runs here goes
 
 ```json
 {
-  "permissions": { "deny": ["Read(**/.env)", "Read(**/.env.local)"] },
+  "permissions": { "deny": ["Read(**/.env)", "Read(**/.env.local)", "Read(~/vettan-voice-holdout/**)"] },
   "hooks": {
     "PreToolUse": [{
       "matcher": "Bash",
@@ -119,6 +119,7 @@ keeping production credentials off this machine (the local `.env` files point at
 | Agent guard | repo root: `python3 .claude/hooks/test_one_way_doors.py` |
 | Harness evals | repo root: `python3 .claude/evals/test_evals.py` |
 | Frontend | `frontend/`: `npx tsc --noEmit` and `npm test` |
+| Voice eval | `frontend/`: `npm run eval:voice` (its dev split also runs in `npm test`). Recording and import steps: `frontend/evals/voice/README.md` |
 | Landing journeys | `frontend/`: `npx playwright test` |
 | Auth journeys | `frontend/`: `node e2e/auth/stack.mjs start`, `npx playwright test -c playwright.auth.config.ts`, `node e2e/auth/stack.mjs stop`. Its ports (2532x) don't clash with a dev Supabase (5432x) |
 
@@ -330,6 +331,20 @@ rewritten.
 Both e2e safety guards (`global-setup.ts`) refused to run on any machine whose `.env.local` points at
 a local Supabase, because the local and dummy origins share `127.0.0.1`. They now skip loopback
 URLs and still compare any hosted Supabase host as before. The auth suite refused before the change and passes after it.
+
+### The voice eval
+
+Voice mode is scored on recorded sessions replayed through the real `VoiceSession`, not on the
+agent's own judgement. Ground truth comes from the tester's M key and the phrase script. Held-out
+recordings live outside the repo, in `~/vettan-voice-holdout/`, and are scored only as totals. Agents
+and searches working in the repo never come across them, and the tester's room audio is never
+published. A text guard in the hook couldn't promise that: recursive searches, globs and scripts
+reach a folder without naming it. `npm test` scores dev only, so the tester runs
+`npm run eval:voice` before a release to score the holdout too. Once a holdout recording is opened
+to debug a failure, it's no longer held out: record a new one, and move the old one to `dev/` only
+after the same privacy review as any dev import. The baseline only changes through
+`npm run eval:voice -- --update-baseline`, which refuses to write from a failing run, and that diff
+shows in the PR.
 
 ## Limitations
 

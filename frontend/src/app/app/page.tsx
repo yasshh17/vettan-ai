@@ -6,6 +6,7 @@ import { ConsentPrompt } from "@/components/analytics/consent-prompt"
 import { SUGGESTED_QUESTIONS } from "@/lib/suggested-questions"
 import Sidebar from "@/components/layout/sidebar"
 import { VoiceMode } from "@/components/research/voice-mode"
+import { primeVoiceAudio } from "@/lib/voice/voice-browser"
 import { AudioPlayer } from "@/components/research/audio-player"
 import { StickySearchBar } from "@/components/research/sticky-search-bar"
 import { RefusalBanner } from "@/components/research/refusal-banner"
@@ -369,6 +370,18 @@ export default function Home() {
     }
   }, [])
 
+  // Reloads the chat behind voice mode, so its answers are there when voice mode closes.
+  const handleVoiceAnswered = (chatId: string, question: string) => {
+    handleSelectQuery(chatId === currentSessionId ? (activeQuery ?? question) : question, chatId)
+  }
+
+  const openVoiceMode = () => {
+    // Priming again while open would swap the playing answer for silence.
+    if (isVoiceModeOpen) return
+    primeVoiceAudio()
+    setIsVoiceModeOpen(true)
+  }
+
   const scrollToTop = () => {
     mainContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" })
   }
@@ -686,7 +699,12 @@ export default function Home() {
 
   return (
     <div className="flex h-screen bg-neutral-950 overflow-hidden">
-      <VoiceMode isOpen={isVoiceModeOpen} onClose={() => setIsVoiceModeOpen(false)} />
+      <VoiceMode
+        isOpen={isVoiceModeOpen}
+        onClose={() => setIsVoiceModeOpen(false)}
+        chatId={hasResults ? currentSessionId : null}
+        onAnswered={handleVoiceAnswered}
+      />
       <ConsentPrompt />
 
       <Sidebar
@@ -768,7 +786,7 @@ export default function Home() {
                 isLoading={isLoading}
                 setIsLoading={setIsLoading}
                 hasResults={hasResults}
-                onVoiceModeToggle={() => setIsVoiceModeOpen(true)}
+                onVoiceModeToggle={openVoiceMode}
                 currentSessionId={currentSessionId}
                 onStreamEvent={handleStreamEvent}
                 abortRef={streamAbortRef}
@@ -937,7 +955,7 @@ export default function Home() {
               isLoading={isLoading}
               setIsLoading={setIsLoading}
               hasResults={hasResults}
-              onVoiceModeToggle={() => setIsVoiceModeOpen(true)}
+              onVoiceModeToggle={openVoiceMode}
               currentSessionId={currentSessionId}
               onStreamEvent={handleStreamEvent}
               abortRef={streamAbortRef}
