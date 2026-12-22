@@ -214,9 +214,9 @@ async def scenario():
 
     async def when_saving():
         await asyncio.to_thread(gates.persist_started.wait, 5)
+        # Timed from the save's start, so the disconnect always lands while it's held.
+        asyncio.get_running_loop().call_later(0.3, gates.persist_release.set)
 
-    loop = asyncio.get_running_loop()
-    loop.call_later(0.3, gates.persist_release.set)
     sent = await run("what is solar power", when_saving)
     for _ in range(50):
         if state["persisted"]:

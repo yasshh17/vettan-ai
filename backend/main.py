@@ -1067,6 +1067,8 @@ async def generate_audio(
         
         tts = get_tts()
         speech_text = tts.prepare_text_for_speech(request.text, intro=request.intro)
+        if not speech_text:
+            raise HTTPException(status_code=400, detail="Nothing to read aloud")
 
         # The client sends this text, so it isn't necessarily an answer we generated.
         verdict = await moderation.check(speech_text, "audio", user.id)
