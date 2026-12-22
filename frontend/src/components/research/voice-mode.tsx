@@ -1,260 +1,97 @@
 "use client"
 
-import { useState, useEffect, useRef, useCallback } from 'react'
-import { X, Mic, MicOff } from 'lucide-react'
-import { refreshHistory } from '@/lib/api'
-import { authFetch } from '@/lib/auth-fetch'
-import { toSpeechText } from '@/lib/speech-text'
-
-type VoiceState = 'idle' | 'listening' | 'processing' | 'speaking'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { X, Mic, MicOff, Square } from 'lucide-react'
+import { PAUSE_REPORT_AUDIO } from '@/components/research/audio-player'
+import { browserVoiceDeps } from '@/lib/voice/voice-browser'
+import { VoiceSession, type Phase } from '@/lib/voice/voice-session'
 
 interface VoiceModeProps {
   isOpen: boolean
   onClose: () => void
+  /** The open chat, if any: voice questions are follow-ups there. */
+  chatId: string | null
+  onAnswered: (chatId: string, question: string) => void
 }
 
-export function VoiceMode({ isOpen, onClose }: VoiceModeProps) {
-  const [state, setState] = useState<VoiceState>('idle')
-  const [transcript, setTranscript] = useState('')
-  const [response, setResponse] = useState('')
-  const [sourceCount, setSourceCount] = useState(0)
-  const [micPermissionDenied, setMicPermissionDenied] = useState(false)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const recognitionRef = useRef<any>(null)
-  const animationFrameRef = useRef<number>(0)
-  const isInitializedRef = useRef(false)
-
-  const processVoiceInput = async (text: string) => {
-    if (!text.trim()) return
-
-    setState('processing')
-    setSourceCount(0)
-
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop()
-      } catch (e) {
-      }
-    }
-
-    try {
-      const response = await authFetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/research`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: text,
-          max_iterations: 25,
-          use_cache: true,
-          source: 'voice'
-        })
-      })
-
-      const data = await response.json()
-
-      refreshHistory()
-
-      setSourceCount(data.citations?.length || 0)
-      setResponse(data.output)
-      await speakResponse(data.output)
-
-    } catch (error) {
-      console.error('Voice processing error:', error)
-      setTimeout(() => {
-        if (recognitionRef.current && isOpen) {
-          try {
-            recognitionRef.current.start()
-            setState('listening')
-          } catch (e) {
-            setState('idle')
-          }
-        }
-      }, 1000)
-    }
-  }
-
-  const speakResponse = async (text: string) => {
-    setState('speaking')
-
-    const utterance = new SpeechSynthesisUtterance(toSpeechText(text))
-    utterance.rate = 1.1
-    utterance.pitch = 1.0
-    utterance.volume = 1.0
-
-    utterance.onend = () => {
-      setTimeout(() => {
-        if (recognitionRef.current && isOpen) {
-          try {
-            recognitionRef.current.start()
-            setState('listening')
-            setTranscript('')
-          } catch (e) {
-            setState('idle')
-          }
-        }
-      }, 500)
-    }
-
-    window.speechSynthesis.speak(utterance)
-  }
+export function VoiceMode({ isOpen, onClose, chatId, onAnswered }: VoiceModeProps) {
+  const [session, setSession] = useState<VoiceSession | null>(null)
+  // Read through refs so a page re-render doesn't restart the session mid-conversation.
+  const chatIdRef = useRef(chatId)
+  const onAnsweredRef = useRef(onAnswered)
+  chatIdRef.current = chatId
+  onAnsweredRef.current = onAnswered
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !isOpen) return
-
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
-    
-    if (!SpeechRecognition) {
-      alert('Speech recognition not supported. Please use Chrome, Edge, or Safari.')
-      return
-    }
-
-    if (!recognitionRef.current) {
-      recognitionRef.current = new SpeechRecognition()
-      recognitionRef.current.continuous = true
-      recognitionRef.current.interimResults = true
-      recognitionRef.current.lang = 'en-US'
-
-      recognitionRef.current.onstart = () => {
-        console.log('🎤 Microphone started')
-        setState('listening')
-      }
-
-      recognitionRef.current.onresult = (event: any) => {
-        const transcript = Array.from(event.results)
-          .map((result: any) => result[0].transcript)
-          .join('')
-        
-        setTranscript(transcript)
-
-        if (event.results[event.results.length - 1].isFinal) {
-          processVoiceInput(transcript)
-        }
-      }
-
-      recognitionRef.current.onend = () => {
-        console.log('Recognition ended, current state:', state)
-        if (state === 'listening' && isOpen) {
-          setTimeout(() => {
-            if (recognitionRef.current && isOpen) {
-              try {
-                recognitionRef.current.start()
-              } catch (e) {
-                console.error('Failed to restart:', e)
-                setState('idle')
-              }
-            }
-          }, 100)
-        }
-      }
-
-      recognitionRef.current.onerror = (event: any) => {
-        console.error('Speech recognition error:', event.error)
-        if (event.error === 'not-allowed') {
-          setMicPermissionDenied(true)
-          setState('idle')
-          alert('Microphone access denied. Please enable microphone permissions in your browser settings.')
-        } else if (event.error !== 'aborted') {
-          setTimeout(() => {
-            if (recognitionRef.current && isOpen && state === 'listening') {
-              try {
-                recognitionRef.current.start()
-              } catch (e) {
-                setState('idle')
-              }
-            }
-          }, 1000)
-        }
-      }
-    }
-
-    if (!isInitializedRef.current) {
-      isInitializedRef.current = true
-      
-      console.log('🎙️ Voice mode opened - auto-starting in 300ms')
-      
-      const startTimer = setTimeout(() => {
-        if (recognitionRef.current && isOpen) {
-          try {
-            console.log('🚀 Attempting to start recognition...')
-            recognitionRef.current.start()
-          } catch (error: any) {
-            console.error('❌ Failed to start recognition:', error)
-            if (error.name === 'NotAllowedError') {
-              setMicPermissionDenied(true)
-              alert('Microphone access denied. Please enable microphone permissions.')
-            }
-          }
-        }
-      }, 300)
-
-      return () => clearTimeout(startTimer)
-    }
-  }, [isOpen, state])
-
-  useEffect(() => {
-    if (!isOpen) {
-      isInitializedRef.current = false
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop()
-        } catch (e) {
-        }
-      }
-      window.speechSynthesis.cancel()
-      setState('idle')
-      setTranscript('')
-      setMicPermissionDenied(false)
+    if (!isOpen) return
+    // The mic would hear a report still playing and take it for a question.
+    window.dispatchEvent(new Event(PAUSE_REPORT_AUDIO))
+    const created = new VoiceSession({
+      ...browserVoiceDeps(),
+      chatId: chatIdRef.current,
+      onAnswered: (id, question) => onAnsweredRef.current(id, question),
+    })
+    setSession(created)
+    void created.start()
+    return () => {
+      created.dispose()
+      setSession(null)
     }
   }, [isOpen])
 
-  // The mic button toggles mute.
-  const toggleListening = () => {
-    if (!recognitionRef.current) {
-      alert('Speech recognition not supported. Use Chrome, Edge, or Safari.')
-      return
-    }
+  if (!isOpen || !session) return null
+  return <VoiceScreen session={session} onClose={onClose} />
+}
 
-    if (state === 'listening') {
-      try {
-        recognitionRef.current.stop()
-        setState('idle')
-        console.log('🔇 Muted')
-      } catch (e) {
-        console.error('Failed to stop:', e)
-      }
-    } else if (state === 'idle') {
-      try {
-        recognitionRef.current.start()
-        setState('listening')
-        console.log('🔊 Unmuted')
-      } catch (error: any) {
-        console.error('Failed to start:', error)
-        if (error.name === 'NotAllowedError') {
-          setMicPermissionDenied(true)
-          alert('Microphone access denied.')
-        }
-      }
-    }
-  }
+type Visual = 'idle' | 'listening' | 'speaking'
+
+const visualFor = (phase: Phase, micLive: boolean): Visual =>
+  phase === 'speaking' ? 'speaking' : micLive && phase !== 'processing' ? 'listening' : 'idle'
+
+const STATUS: Record<Phase, string> = {
+  listening: 'Say something...',
+  finalizing: 'Listening...',
+  committing: 'Listening...',
+  processing: 'Researching...',
+  speaking: 'Speaking. Talk or tap Stop to interrupt.',
+  paused: 'Paused. Listening...',
+}
+
+function VoiceScreen({ session, onClose }: { session: VoiceSession; onClose: () => void }) {
+  const s = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const animationFrameRef = useRef<number>(0)
+  const visual = visualFor(s.phase, s.micLive)
+  const interruptible = s.phase === 'speaking' || s.phase === 'paused'
+
+  // Left on the page's open button, focus would turn Space into a click that resets the shared audio.
+  useEffect(() => dialogRef.current?.focus(), [])
 
   useEffect(() => {
-    if (!isOpen || !canvasRef.current) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+      const target = e.target instanceof Element ? e.target : null
+      if (e.code === 'Space' && !target?.closest('button, input, textarea')) {
+        e.preventDefault()
+        session.interrupt()
+      }
+      if (e.code === 'KeyM' && !e.metaKey && !e.ctrlKey && !target?.closest('input, textarea')) session.mark()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [session, onClose])
 
+  useEffect(() => {
     const canvas = canvasRef.current
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
 
     canvas.width = 400
     canvas.height = 400
 
-    const particles: Array<{
-      x: number
-      y: number
-      vx: number
-      vy: number
-      radius: number
-    }> = []
-
-    const particleCount = state === 'listening' ? 800 : 500
+    const particles: Array<{ x: number; y: number; vx: number; vy: number; radius: number }> = []
+    const particleCount = visual === 'listening' ? 800 : 500
     const centerX = canvas.width / 2
     const centerY = canvas.height / 2
 
@@ -287,7 +124,7 @@ export function VoiceMode({ isOpen, onClose }: VoiceModeProps) {
           particle.vy += dy * 0.0001
         }
 
-        if (state === 'listening' || state === 'speaking') {
+        if (visual !== 'idle') {
           particle.vx += (Math.random() - 0.5) * 0.1
           particle.vy += (Math.random() - 0.5) * 0.1
         }
@@ -295,13 +132,13 @@ export function VoiceMode({ isOpen, onClose }: VoiceModeProps) {
         particle.vx *= 0.99
         particle.vy *= 0.99
 
-        const alpha = state === 'listening' ? 0.8 : state === 'speaking' ? 0.6 : 0.4
-        ctx.fillStyle = state === 'listening' 
-          ? `rgba(168, 85, 247, ${alpha})` 
-          : state === 'speaking'
+        const alpha = visual === 'listening' ? 0.8 : visual === 'speaking' ? 0.6 : 0.4
+        ctx.fillStyle = visual === 'listening'
+          ? `rgba(168, 85, 247, ${alpha})`
+          : visual === 'speaking'
           ? `rgba(99, 102, 241, ${alpha})`
           : `rgba(100, 116, 139, ${alpha})`
-        
+
         ctx.beginPath()
         ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2)
         ctx.fill()
@@ -317,42 +154,112 @@ export function VoiceMode({ isOpen, onClose }: VoiceModeProps) {
         cancelAnimationFrame(animationFrameRef.current)
       }
     }
-  }, [isOpen, state])
+  }, [visual])
 
-  useEffect(() => {
-    return () => {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop()
-        } catch (e) {
-        }
-      }
-      window.speechSynthesis.cancel()
-    }
-  }, [])
-
-  if (!isOpen) return null
+  const micOff = s.muted || s.micDenied
+  const status = s.micDenied
+    ? 'Microphone access denied'
+    : s.muted && s.phase === 'listening'
+    ? 'Microphone muted'
+    : s.phase === 'processing' && s.sources > 0
+    ? `Researching... (${s.sources} sources)`
+    : STATUS[s.phase]
+  const shownText = s.phase === 'processing' ? s.question : s.phase === 'speaking' ? '' : s.heard
 
   return (
-    <div className="fixed inset-0 bg-black z-50 flex items-center justify-center animate-in fade-in duration-300">
-      <div className="relative">
-        <canvas
-          ref={canvasRef}
-          width={400}
-          height={400}
-          className="opacity-90"
-        />
-      </div>
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Voice mode"
+      tabIndex={-1}
+      className="fixed inset-0 bg-black z-50 flex items-center justify-center animate-in fade-in duration-300 outline-none"
+    >
+      <button
+        type="button"
+        onClick={() => session.interrupt()}
+        disabled={!interruptible}
+        className="relative rounded-full disabled:cursor-default"
+        aria-label="Interrupt by tapping the orb"
+        tabIndex={-1}
+      >
+        <canvas ref={canvasRef} width={400} height={400} className="opacity-90" />
+      </button>
 
-      <div className="absolute bottom-32 left-1/2 -translate-x-1/2 text-center">
-        <p className="text-teal-400 text-lg mb-8 animate-in fade-in duration-500">
-          {state === 'idle' && (micPermissionDenied ? 'Microphone access denied' : 'Initializing...')}
-          {state === 'listening' && 'Say something...'}
-          {state === 'processing' && (sourceCount > 0 ? `Researching... (${sourceCount} sources)` : 'Processing...')}
-          {state === 'speaking' && 'Speaking...'}
-        </p>
+      {shownText && (
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 max-w-2xl px-6 py-3 bg-neutral-900/90 rounded-lg backdrop-blur-sm border border-neutral-700 animate-in fade-in duration-200">
+          <p className="text-neutral-300 text-sm italic">&ldquo;{shownText}&rdquo;</p>
+        </div>
+      )}
 
-        <div className="flex items-center justify-center gap-4">
+      <div className="absolute bottom-24 left-1/2 -translate-x-1/2 w-full max-w-xl px-6 text-center">
+        <p className="text-teal-400 text-lg mb-2" role="status">{status}</p>
+        {s.notice && <p className="text-neutral-400 text-sm mb-3">{s.notice}</p>}
+
+        {s.phase === 'processing' && (
+          <div className="mb-4">
+            <button
+              type="button"
+              onClick={() => session.cancel()}
+              className="px-4 py-1.5 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-sm"
+            >
+              Cancel
+            </button>
+            <p className="text-neutral-500 text-xs mt-2">Cancel: anything already finished stays in history.</p>
+          </div>
+        )}
+
+        {s.askInstead && (
+          <div className="mb-4 text-sm text-neutral-300">
+            <p className="mb-2">{s.heardMore ? 'Heard more' : 'Heard'}: &ldquo;{s.askInstead}&rdquo;</p>
+            <button type="button" onClick={() => session.askInstead()} className="px-4 py-1.5 rounded-full bg-purple-500 hover:bg-purple-600 text-white mr-2">
+              Ask instead
+            </button>
+            <button type="button" onClick={() => session.dismissAskInstead()} className="px-4 py-1.5 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-200">
+              Dismiss
+            </button>
+            <p className="text-neutral-500 text-xs mt-2">Asking instead uses another research request.</p>
+          </div>
+        )}
+
+        {s.uncertain !== null && (
+          <div className="mb-4 text-sm text-neutral-300">
+            <p className="mb-2">Heard: &ldquo;{s.uncertain}&rdquo;</p>
+            <button type="button" onClick={() => session.askUncertain()} className="px-4 py-1.5 rounded-full bg-purple-500 hover:bg-purple-600 text-white mr-2">
+              Ask this
+            </button>
+            <button type="button" onClick={() => session.dismissUncertain()} className="px-4 py-1.5 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-200">
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {s.ambiguous !== null && (
+          <div className="mb-4 text-sm text-neutral-300">
+            {s.ambiguous && <p className="mb-2">Didn&apos;t catch that clearly. Say it again, or tap Ask this.</p>}
+            {s.ambiguous && <p className="mb-2">Heard: &ldquo;{s.ambiguous}&rdquo;</p>}
+            {s.ambiguous && (
+              <button type="button" onClick={() => session.askThis()} className="px-4 py-1.5 rounded-full bg-purple-500 hover:bg-purple-600 text-white mr-2">
+                Ask this
+              </button>
+            )}
+            <button type="button" onClick={() => session.resume()} className="px-4 py-1.5 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-200">
+              Resume
+            </button>
+          </div>
+        )}
+
+        {s.canResume && s.phase !== 'paused' && (
+          <button type="button" onClick={() => session.resume()} className="mb-4 px-4 py-1.5 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-sm">
+            Resume answer
+          </button>
+        )}
+
+        {s.showAnswer && s.phase !== 'processing' && (
+          <p className="max-h-40 overflow-y-auto text-left text-neutral-300 text-sm mb-4 whitespace-pre-wrap">{s.answer}</p>
+        )}
+
+        <div className="flex items-center justify-center gap-4 mt-4">
           <button
             onClick={onClose}
             className="w-14 h-14 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center transition-all duration-200 active:scale-95"
@@ -361,44 +268,40 @@ export function VoiceMode({ isOpen, onClose }: VoiceModeProps) {
             <X className="w-6 h-6 text-neutral-300" />
           </button>
 
+          {interruptible && (
+            <button
+              onClick={() => session.interrupt()}
+              className="w-14 h-14 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center transition-all duration-200 active:scale-95"
+              aria-label="Stop speaking"
+            >
+              <Square className="w-5 h-5 text-neutral-200" />
+            </button>
+          )}
+
           <button
-            onClick={toggleListening}
-            disabled={state === 'processing' || state === 'speaking' || micPermissionDenied}
+            onClick={() => session.toggleMute()}
+            disabled={s.micDenied}
             className={`
               w-14 h-14 rounded-full flex items-center justify-center
               transition-all duration-200 active:scale-95 relative
-              ${state === 'listening'
-                ? 'bg-purple-500 hover:bg-purple-600 text-white'
-                : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300'
-              }
-              ${(state === 'processing' || state === 'speaking' || micPermissionDenied) && 'opacity-50 cursor-not-allowed'}
+              ${!micOff ? 'bg-purple-500 hover:bg-purple-600 text-white' : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300'}
+              ${s.micDenied ? 'opacity-50 cursor-not-allowed' : ''}
             `}
-            aria-label={state === 'listening' ? "Mute microphone" : "Unmute microphone"}
+            aria-label={s.muted ? 'Unmute microphone' : 'Mute microphone'}
           >
-            {state === 'listening' ? (
-              <Mic className="w-6 h-6" />
-            ) : (
-              <MicOff className="w-6 h-6" />
-            )}
-            
-            {state === 'listening' && (
+            {micOff ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+            {!micOff && s.micLive && (
               <span className="absolute inset-0 rounded-full border-2 border-purple-400 animate-ping opacity-75"></span>
             )}
           </button>
-        </div>
 
-        {state === 'idle' && !micPermissionDenied && (
-          <p className="text-neutral-500 text-sm mt-4 animate-in fade-in duration-700">
-            Click the microphone to start
-          </p>
-        )}
+          {s.micError && (
+            <button type="button" onClick={() => session.retryMic()} className="px-4 py-1.5 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-sm">
+              Retry
+            </button>
+          )}
+        </div>
       </div>
-
-      {transcript && state === 'listening' && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 max-w-2xl px-6 py-3 bg-neutral-900/90 rounded-lg backdrop-blur-sm border border-neutral-700 animate-in fade-in duration-200">
-          <p className="text-neutral-300 text-sm italic">&ldquo;{transcript}&rdquo;</p>
-        </div>
-      )}
     </div>
   )
 }
