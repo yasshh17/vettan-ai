@@ -1,0 +1,21 @@
+{
+  "dev": {
+    "recordings": 3,
+    "playbackMin": 1.9,
+    "unintendedSends": 0,
+    "falsePauses": 0,
+    "falsePausesPer10m": 0,
+    "interruptMarks": 1,
+    "recall": 1,
+    "latencyP50": 400,
+    "latencyP95": 400,
+    "chromeMisses": 0,
+    "questions": 25,
+    "meanWer": 0.31,
+    "heldPerQuestion": 0,
+    "heldPerInterruption": 0,
+    "clippedPerQuestion": 0.08,
+    "sendDelayP50": 1660,
+    "afterDivergence": 0
+  }
+}

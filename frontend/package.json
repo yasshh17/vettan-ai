@@ -7,7 +7,9 @@
     "dev": "next dev --turbopack",
     "build": "next build --turbopack",
     "start": "next start",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eval:voice": "node scripts/voice-eval.mjs run",
+    "eval:voice:import": "node scripts/voice-eval.mjs import"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.4",
