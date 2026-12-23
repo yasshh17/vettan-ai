@@ -59,6 +59,7 @@ class FakeCompletions:
         system = kw["messages"][0]["content"]
         usage = NS(prompt_tokens=10, completion_tokens=5)
         if "search query optimizer" in prompt:
+            fake["decompose_timeout"] = kw.get("timeout")
             subs = ["heat pump cold climate 0", "heat pump efficiency 1"]
             return NS(choices=[NS(message=NS(content=json.dumps(subs)))], usage=usage)
         if "follow-up question" in system:
@@ -69,6 +70,19 @@ class FakeCompletions:
             raise RuntimeError(LONG_ERROR)
         return NS(choices=[NS(message=NS(content=REPORT))], usage=usage)
 
+
+print("\n[0] A stuck OpenAI call can't outlive the research slot lease")
+from audio.tts import VettanTTS  # noqa: E402
+from utils import rate_limit  # noqa: E402
+oa = rp.openai_client
+worst = rp.DECOMPOSE_TIMEOUT + rp.TAVILY_WAVE_DEADLINE + oa.timeout.read
+check("research client: 5 s connect, no retries", (oa.timeout.connect, oa.max_retries) == (5.0, 0),
+      f"{oa.timeout} retries={oa.max_retries}")
+check("decompose + search + synthesis fit inside the lease", worst < rate_limit.RESEARCH_SLOT_LEASE_SECONDS,
+      f"{worst} s vs {rate_limit.RESEARCH_SLOT_LEASE_SECONDS} s")
+tts = VettanTTS().client
+check("TTS client: 60 s read, 5 s connect, no retries",
+      (tts.timeout.read, tts.timeout.connect, tts.max_retries) == (60.0, 5.0, 0), f"{tts.timeout} retries={tts.max_retries}")
 
 rp.openai_client = NS(chat=NS(completions=FakeCompletions()))
 
@@ -155,6 +169,8 @@ direct = asyncio.run(rp.research_complete(QUERY))
 check("precondition: the pipeline still reports the failure as text over 100 chars",
       direct["analytics"]["failure_stage"] == "synthesis" and len(direct["output"]) > 100,
       direct["output"][:80])
+check("decompose asks for its own short timeout", fake.get("decompose_timeout") == getattr(rp, "DECOMPOSE_TIMEOUT", "unset"),
+      str(fake.get("decompose_timeout")))
 
 store = reset()
 fake["synthesis"] = "raise"
