@@ -21,8 +21,14 @@ logger = logging.getLogger(__name__)
 # Longer than httpx's 5s default so back-to-back queries skip the TLS handshake.
 _KEEPALIVE_SECONDS = 60.0
 
+OPENAI_TIMEOUT = httpx.Timeout(60.0, connect=5.0)
+DECOMPOSE_TIMEOUT = 15.0
+
+# No retries: decompose, search and synthesis together must finish inside the research slot lease.
 openai_client = AsyncOpenAI(
     api_key=os.getenv("OPENAI_API_KEY"),
+    timeout=OPENAI_TIMEOUT,
+    max_retries=0,
     http_client=DefaultAsyncHttpxClient(
         limits=httpx.Limits(
             max_connections=1000,
@@ -146,7 +152,8 @@ async def decompose_query(query: str, stats: Optional[_RunStats] = None) -> List
                 {"role": "user", "content": DECOMPOSITION_PROMPT.format(query=json.dumps(query), year=_current_year())}
             ],
             temperature=0.2,
-            max_tokens=200
+            max_tokens=200,
+            timeout=DECOMPOSE_TIMEOUT,
         )
         stats.add_usage(getattr(response, "usage", None))
 
