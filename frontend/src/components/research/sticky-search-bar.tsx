@@ -180,7 +180,6 @@ export function StickySearchBar({
     const isFollowUp = Boolean(currentSessionId && hasResults)
     const payload = {
       query: submitted,
-      max_iterations: 25,
       use_cache: true,
       source: sourceRef.current,
       ...(isFollowUp ? { session_id: currentSessionId!, is_followup: true } : {})

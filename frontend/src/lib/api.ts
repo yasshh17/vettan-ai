@@ -36,7 +36,6 @@ export async function confirmSessionSaved(sessionId: string): Promise<boolean> {
 
 export interface ResearchRequest {
   query: string
-  max_iterations?: number
   use_cache?: boolean
 }
 

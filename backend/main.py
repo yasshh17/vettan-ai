@@ -186,7 +186,6 @@ app.add_middleware(InternalRouteGuard, prefix="/api/internal/")
 class ResearchRequest(BaseModel):
     # Bounded because input length drives OpenAI/Tavily cost.
     query: str = Field(..., min_length=1, max_length=2000)
-    max_iterations: int = 8
     use_cache: bool = True
     session_id: Optional[str] = None
     is_followup: bool = False
