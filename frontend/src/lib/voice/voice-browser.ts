@@ -2,6 +2,7 @@ import { confirmSessionSaved, refreshHistory } from "@/lib/api"
 import { API_BASE_URL, authPost } from "@/lib/auth-fetch"
 import { streamResearch } from "@/lib/research-stream"
 import { DEFAULT_VOICE } from "@/lib/voices"
+import { curveAt, loudnessCurve } from "./orb"
 import type { RecognitionLike, Tuning, VoiceDeps } from "./voice-session"
 
 // 44 bytes of silent WAV: playing it inside the opening click unlocks later play() calls on Safari.
@@ -104,7 +105,35 @@ async function fetchSpeech(text: string, signal: AbortSignal): Promise<string> {
     { signal }
   )
   const bytes = Uint8Array.from(atob(response.audio), (c) => c.charCodeAt(0))
-  return URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }))
+  const url = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }))
+  // Only the orb needs the measurement; a browser that refuses the decoder must still play the answer.
+  try {
+    measure(url, bytes)
+  } catch {}
+  return url
+}
+
+// Loudness per answer chunk, keyed by its blob URL. null: still decoding.
+const curves = new Map<string, Float32Array | null>()
+
+// Off the play path: the orb reads the curve at the playhead, so playback never waits on it.
+function measure(url: string, bytes: Uint8Array) {
+  if (typeof OfflineAudioContext === "undefined") return
+  curves.set(url, null)
+  // The Blob already copied the bytes, so decodeAudioData may detach this buffer.
+  new OfflineAudioContext(1, 1, 22050)
+    .decodeAudioData(bytes.buffer as ArrayBuffer)
+    .then((audio) => {
+      if (curves.has(url)) curves.set(url, loudnessCurve(audio.getChannelData(0), audio.sampleRate))
+    })
+    .catch(() => curves.delete(url))
+}
+
+function playbackLevel(): number | null {
+  const element = voiceAudio()
+  if (element.paused || element.ended) return 0
+  const curve = curves.get(element.src)
+  return curve ? curveAt(curve, element.currentTime) : null
 }
 
 export function browserVoiceDeps(): VoiceDeps {
@@ -118,7 +147,11 @@ export function browserVoiceDeps(): VoiceDeps {
     player: voiceAudio(),
     streamResearch,
     fetchSpeech,
-    revokeUrl: (url) => URL.revokeObjectURL(url),
+    playbackLevel,
+    revokeUrl: (url) => {
+      curves.delete(url)
+      URL.revokeObjectURL(url)
+    },
     refreshHistory: () => {
       refreshHistory()
     },

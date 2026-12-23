@@ -73,3 +73,66 @@ describe("fix 3: the debug log", () => {
     expect(voiceLog()).toBeUndefined()
   })
 })
+
+describe("the orb's level for the answer audio", () => {
+  // 0.1 s at 22.05 kHz: two quiet 20 ms windows, then three loud ones.
+  const RATE = 22050
+  const samples = Float32Array.from({ length: 2205 }, (_, i) => (i < 882 ? 0.1 : 1) * Math.sin(i / 3))
+  const decodeAudioData = vi.fn(async (_buf: ArrayBuffer) => ({ sampleRate: RATE, getChannelData: () => samples }))
+  const flush = () => new Promise((r) => setTimeout(r, 0))
+
+  function playing(element: HTMLAudioElement, at: number, paused = false) {
+    Object.defineProperty(element, "paused", { value: paused, configurable: true })
+    Object.defineProperty(element, "currentTime", { value: at, configurable: true, writable: true })
+  }
+
+  afterEach(() => {
+    const element = browserVoiceDeps().player as unknown as HTMLAudioElement
+    delete (element as unknown as Record<string, unknown>).paused
+    delete (element as unknown as Record<string, unknown>).currentTime
+    vi.unstubAllGlobals()
+  })
+
+  it("measures a chunk once it arrives, reads it at the playhead, and forgets it on revoke", async () => {
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = decodeAudioData })
+    URL.createObjectURL = vi.fn(() => "blob:chunk-a")
+    URL.revokeObjectURL = vi.fn()
+    const deps = browserVoiceDeps()
+    const url = await deps.fetchSpeech("Fusion joins nuclei.", new AbortController().signal)
+    await flush()
+    const element = deps.player as unknown as HTMLAudioElement
+    element.src = url
+    playing(element, 0.09)
+    expect(deps.playbackLevel!()).toBeGreaterThan(0.9)
+    playing(element, 0.01)
+    expect(deps.playbackLevel!()).toBeLessThan(0.2)
+    playing(element, 0.09, true)
+    expect(deps.playbackLevel!()).toBe(0)
+    deps.revokeUrl(url)
+    playing(element, 0.09)
+    expect(deps.playbackLevel!()).toBeNull()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(url)
+  })
+
+  it("leaves the level unknown when a chunk won't decode or Web Audio is missing", async () => {
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = vi.fn(async () => { throw new Error("bad mp3") }) })
+    URL.createObjectURL = vi.fn(() => "blob:chunk-b")
+    const deps = browserVoiceDeps()
+    const element = deps.player as unknown as HTMLAudioElement
+    element.src = await deps.fetchSpeech("One.", new AbortController().signal)
+    await flush()
+    playing(element, 0.05)
+    expect(deps.playbackLevel!()).toBeNull()
+
+    // A browser may refuse the decoder outright; the answer must still play.
+    vi.stubGlobal("OfflineAudioContext", class { constructor() { throw new DOMException("rate", "NotSupportedError") } })
+    URL.createObjectURL = vi.fn(() => "blob:chunk-d")
+    await expect(deps.fetchSpeech("Three.", new AbortController().signal)).resolves.toBe("blob:chunk-d")
+
+    vi.stubGlobal("OfflineAudioContext", undefined)
+    URL.createObjectURL = vi.fn(() => "blob:chunk-c")
+    element.src = await deps.fetchSpeech("Two.", new AbortController().signal)
+    await flush()
+    expect(deps.playbackLevel!()).toBeNull()
+  })
+})

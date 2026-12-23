@@ -28,6 +28,10 @@ export class SpeechGate {
 
   constructor(private cfg: GateConfig = DEFAULT_GATE) {}
 
+  get noiseFloor(): number {
+    return this.floor ?? this.cfg.minDb
+  }
+
   push(t: number, db: number): { edge: "onset" | "offset" | null; loud: boolean } {
     const silent = db <= SILENT_DB
     if (this.floor === null) {

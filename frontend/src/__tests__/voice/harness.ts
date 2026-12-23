@@ -70,6 +70,7 @@ export function harness(
     play: vi.fn(async () => {}),
     pause: vi.fn(),
   }
+  const playback = { level: null as number | null }
   const fetchSpeech = vi.fn(async (_text: string, _signal: AbortSignal) => `blob:${++urlCount}`)
   const refreshHistory = vi.fn()
   const confirmSaved = vi.fn(async (_id: string) => true)
@@ -106,6 +107,7 @@ export function harness(
         for (const event of events) yield event
       })(),
     fetchSpeech,
+    playbackLevel: () => playback.level,
     revokeUrl: vi.fn(),
     refreshHistory,
     confirmSaved,
@@ -129,6 +131,7 @@ export function harness(
     meterDelay,
     metersStarted: () => metersStarted,
     player,
+    playback,
     fetchSpeech,
     refreshHistory,
     confirmSaved,
