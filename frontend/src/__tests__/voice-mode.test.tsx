@@ -322,3 +322,75 @@ describe("voice eval: marks", () => {
     expect(screen.getByRole("button", { name: "Mute microphone" })).toBeEnabled()
   })
 })
+
+describe("the orb follows the voice", () => {
+  let frames: FrameRequestCallback[] = []
+  let arcs: Array<[number, number]> = []
+  const cancel = vi.fn()
+  const getContext = HTMLCanvasElement.prototype.getContext
+  const paused = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "paused")!
+
+  const frame = (n = 1) => {
+    for (let i = 0; i < n; i++) {
+      const pending = frames
+      frames = []
+      arcs = []
+      for (const cb of pending) cb(0)
+    }
+  }
+  // Mean distance from the centre of the first 500 particles, which every phase draws.
+  const spread = () => arcs.slice(0, 500).reduce((sum, [x, y]) => sum + Math.hypot(x - 200, y - 200), 0) / 500
+
+  beforeEach(() => {
+    frames = []
+    arcs = []
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb))
+    vi.stubGlobal("cancelAnimationFrame", cancel)
+    HTMLCanvasElement.prototype.getContext = (() => ({
+      fillStyle: "",
+      fillRect() {},
+      beginPath() {},
+      fill() {},
+      arc: (x: number, y: number) => arcs.push([x, y]),
+    })) as unknown as HTMLCanvasElement["getContext"]
+    // jsdom never starts playback; the answer has to look like it's playing.
+    Object.defineProperty(HTMLMediaElement.prototype, "paused", { get: () => false, configurable: true })
+  })
+
+  afterEach(() => {
+    HTMLCanvasElement.prototype.getContext = getContext
+    Object.defineProperty(HTMLMediaElement.prototype, "paused", paused)
+  })
+
+  it("keeps one animation loop and its particles from open to close, across mic restarts and phases", async () => {
+    const { close } = open()
+    await advance(400)
+    frame(3)
+    await askAndAnswer()
+    frame(3)
+    expect(cancel).not.toHaveBeenCalled()
+    close()
+    expect(cancel).toHaveBeenCalled()
+  })
+
+  it("swells while the answer plays", async () => {
+    open()
+    await advance(400)
+    frame(5)
+    const calm = spread()
+    await askAndAnswer()
+    frame(6)
+    expect(spread() / calm).toBeGreaterThan(1.05)
+  })
+
+  it("doesn't swell with reduced motion", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
+    open()
+    await advance(400)
+    frame(5)
+    const calm = spread()
+    await askAndAnswer()
+    frame(6)
+    expect(spread() / calm).toBeLessThan(1.03)
+  })
+})

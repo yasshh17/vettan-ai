@@ -5,6 +5,7 @@ import {
   INTERRUPT_WORDS, addsWords, align, classifyInterrupt, commandOf, echoWindow, freshUnexplained, isCancel, locateEcho,
   tokenize, unexplainedStreak, wordsWithOffsets, type EchoAnchor, type WordAt,
 } from "./echo-guard"
+import { micLevel } from "./orb"
 import { chunkSpeech } from "./speech-chunks"
 import { DEFAULT_TIMING, SpeechGate, TurnDetector, type TurnTiming } from "./turn-detector"
 
@@ -104,6 +105,8 @@ export interface VoiceDeps {
   player: PlayerLike
   streamResearch(payload: ResearchPayload, signal: AbortSignal): AsyncIterable<StreamEvent>
   fetchSpeech(text: string, signal: AbortSignal): Promise<string>
+  /** Loudness 0–1 of the answer audio at its playhead; null while that chunk isn't measured yet. */
+  playbackLevel?(): number | null
   revokeUrl(url: string): void
   refreshHistory(): void
   /** Refreshes history and says whether the backend kept this new chat. */
@@ -200,6 +203,7 @@ export class VoiceSession {
 
   private meter: { stop(): void } | null = null
   private meterGen = 0
+  private lastDb = -Infinity
   private gate = new SpeechGate()
   private detector: TurnDetector
   private tick: ReturnType<typeof setInterval> | null = null
@@ -226,6 +230,13 @@ export class VoiceSession {
   }
 
   getSnapshot = () => this.snap
+
+  /** For the orb, read every animation frame: the answer audio while speaking, the mic otherwise. */
+  level(): number {
+    if (this.base === "speaking") return this.deps.playbackLevel?.() ?? 0.5
+    if (this.base === "processing" || this.snap.muted || !this.meter) return 0
+    return micLevel(this.lastDb, this.gate.noiseFloor)
+  }
 
   private patch(next: Partial<VoiceSnapshot>) {
     if (this.disposed) return
@@ -437,6 +448,7 @@ export class VoiceSession {
 
   private onFrame(t: number, db: number) {
     if (this.disposed || this.snap.muted) return
+    this.lastDb = db
     const { edge, loud } = this.gate.push(t, db)
     if (loud) this.segPeak = Math.max(this.segPeak, db)
     if (edge === "onset") {

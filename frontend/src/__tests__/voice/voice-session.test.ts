@@ -1490,3 +1490,37 @@ describe("short sounds (2026-12-22 trial 3)", () => {
     expect(h.log.mock.calls.find(([kind]) => kind === "uncertain")).toBeUndefined()
   })
 })
+
+describe("orb level", () => {
+  it("follows the mic while listening and drops to 0 when muted", async () => {
+    const h = await opened({ meter: true })
+    expect(h.session.level()).toBe(0)
+    h.level.db = LOUD
+    await advance(40)
+    expect(h.session.level()).toBe(1)
+    h.session.toggleMute()
+    expect(h.session.level()).toBe(0)
+  })
+
+  it("is 0 while researching, even with sound in the room", async () => {
+    const h = await opened({ meter: true })
+    h.say("what is cancer treatment")
+    await advance(3000)
+    expect(h.snap().phase).toBe("processing")
+    h.level.db = LOUD
+    await advance(40)
+    expect(h.session.level()).toBe(0)
+  })
+
+  it("follows the answer audio while speaking, not the mic hearing it", async () => {
+    const h = await opened({ meter: true })
+    await speaking(h)
+    h.level.db = LOUD
+    await advance(40)
+    h.playback.level = 0.3
+    expect(h.session.level()).toBe(0.3)
+    // No curve yet for this chunk: a steady mid level, never a frozen orb.
+    h.playback.level = null
+    expect(h.session.level()).toBe(0.5)
+  })
+})

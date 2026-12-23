@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { X, Mic, MicOff, Square } from 'lucide-react'
+import { useReducedMotion } from '@/components/landing-v2/use-reduced-motion'
 import { PAUSE_REPORT_AUDIO } from '@/components/research/audio-player'
+import { follow } from '@/lib/voice/orb'
 import { browserVoiceDeps } from '@/lib/voice/voice-browser'
 import { VoiceSession, type Phase } from '@/lib/voice/voice-session'
 
@@ -64,6 +66,11 @@ function VoiceScreen({ session, onClose }: { session: VoiceSession; onClose: () 
   const animationFrameRef = useRef<number>(0)
   const visual = visualFor(s.phase, s.micLive)
   const interruptible = s.phase === 'speaking' || s.phase === 'paused'
+  const reducedMotion = useReducedMotion()
+  const visualRef = useRef(visual)
+  const reducedMotionRef = useRef(reducedMotion)
+  visualRef.current = visual
+  reducedMotionRef.current = reducedMotion
 
   // Left on the page's open button, focus would turn Space into a click that resets the shared audio.
   useEffect(() => dialogRef.current?.focus(), [])
@@ -82,6 +89,7 @@ function VoiceScreen({ session, onClose }: { session: VoiceSession; onClose: () 
     return () => window.removeEventListener('keydown', onKey)
   }, [session, onClose])
 
+  // Built once per open: the mic restarts on every turn, and rebuilding then made the orb jump.
   useEffect(() => {
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
@@ -91,11 +99,11 @@ function VoiceScreen({ session, onClose }: { session: VoiceSession; onClose: () 
     canvas.height = 400
 
     const particles: Array<{ x: number; y: number; vx: number; vy: number; radius: number }> = []
-    const particleCount = visual === 'listening' ? 800 : 500
     const centerX = canvas.width / 2
     const centerY = canvas.height / 2
+    let level = 0
 
-    for (let i = 0; i < particleCount; i++) {
+    for (let i = 0; i < 800; i++) {
       const angle = Math.random() * Math.PI * 2
       const distance = Math.random() * 150
       particles.push({
@@ -108,10 +116,19 @@ function VoiceScreen({ session, onClose }: { session: VoiceSession; onClose: () 
     }
 
     const animate = () => {
+      const visual = visualRef.current
+      const reduced = reducedMotionRef.current
+      level = follow(level, session.level())
+      const energy = reduced ? 0.15 : 0.15 + 0.85 * level
+      // Applied when drawing, not to the physics, so the swell tracks each syllable instead of the
+      // velocities' ~1.7 s decay.
+      const swell = reduced ? 1 : 1 + 0.18 * level
+      const shown = visual === 'listening' ? 800 : 500
+
       ctx.fillStyle = 'rgba(0, 0, 0, 0.05)'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
 
-      particles.forEach(particle => {
+      particles.forEach((particle, i) => {
         particle.x += particle.vx
         particle.y += particle.vy
 
@@ -125,12 +142,13 @@ function VoiceScreen({ session, onClose }: { session: VoiceSession; onClose: () 
         }
 
         if (visual !== 'idle') {
-          particle.vx += (Math.random() - 0.5) * 0.1
-          particle.vy += (Math.random() - 0.5) * 0.1
+          particle.vx += (Math.random() - 0.5) * 0.1 * energy
+          particle.vy += (Math.random() - 0.5) * 0.1 * energy
         }
 
         particle.vx *= 0.99
         particle.vy *= 0.99
+        if (i >= shown) return
 
         const alpha = visual === 'listening' ? 0.8 : visual === 'speaking' ? 0.6 : 0.4
         ctx.fillStyle = visual === 'listening'
@@ -140,7 +158,7 @@ function VoiceScreen({ session, onClose }: { session: VoiceSession; onClose: () 
           : `rgba(100, 116, 139, ${alpha})`
 
         ctx.beginPath()
-        ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2)
+        ctx.arc(centerX + (particle.x - centerX) * swell, centerY + (particle.y - centerY) * swell, particle.radius, 0, Math.PI * 2)
         ctx.fill()
       })
 
@@ -154,7 +172,7 @@ function VoiceScreen({ session, onClose }: { session: VoiceSession; onClose: () 
         cancelAnimationFrame(animationFrameRef.current)
       }
     }
-  }, [visual])
+  }, [session])
 
   const micOff = s.muted || s.micDenied
   const status = s.micDenied
