@@ -1,8 +1,7 @@
 
 """OpenAI TTS, chunking text longer than one request allows (up to 15,000 chars)."""
 
-import httpx
-from openai import OpenAI
+from openai import OpenAI, Timeout
 import os
 from typing import Optional, List
 import re
@@ -100,7 +99,7 @@ class VettanTTS:
         if not api_key:
             raise ValueError("OPENAI_API_KEY required")
         
-        self.client = OpenAI(api_key=api_key, timeout=httpx.Timeout(60.0, connect=5.0), max_retries=0)
+        self.client = OpenAI(api_key=api_key, timeout=Timeout(60.0, connect=5.0), max_retries=0)
         print("✅ TTS initialized")
     
     def generate_audio(

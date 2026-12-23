@@ -11,7 +11,7 @@ from typing import AsyncIterator, List, Dict, Any, Optional
 from urllib.parse import urlsplit
 
 import httpx
-from openai import AsyncOpenAI, DefaultAsyncHttpxClient
+from openai import AsyncOpenAI, DefaultAsyncHttpxClient, Timeout
 
 from utils import observability
 from utils.rate_limit import _env_float
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 # Longer than httpx's 5s default so back-to-back queries skip the TLS handshake.
 _KEEPALIVE_SECONDS = 60.0
 
-OPENAI_TIMEOUT = httpx.Timeout(60.0, connect=5.0)
+OPENAI_TIMEOUT = Timeout(60.0, connect=5.0)
 DECOMPOSE_TIMEOUT = 15.0
 
 # No retries: decompose, search and synthesis together must finish inside the research slot lease.
