@@ -691,7 +691,7 @@ export class VoiceSession {
     try {
       const followUp = this.chatId ? { session_id: this.chatId, is_followup: true } : {}
       const stream = this.deps.streamResearch(
-        { query, max_iterations: 25, use_cache: true, source: "voice", ...followUp },
+        { query, use_cache: true, source: "voice", ...followUp },
         signal
       )
       for await (const event of stream) {

@@ -7,7 +7,6 @@ export type QuestionSource = "typed" | "suggested" | "voice"
 
 export interface ResearchPayload {
   query: string
-  max_iterations?: number
   use_cache?: boolean
   session_id?: string
   is_followup?: boolean
