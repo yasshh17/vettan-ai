@@ -31,9 +31,12 @@ const HISTORY: Record<string, { messages: unknown[] }> = {
     ],
   },
 }
+let heldLoads: { resolve: (v: unknown) => void; reject: (e: unknown) => void }[] = []
 const authPost = vi.fn()
 const authGet = vi.fn(async (url: string) => {
   const match = url.match(/\/api\/history\/([^/?]+)$/)
+  if (match?.[1] === "session-offline") throw new Error("network down")
+  if (match?.[1] === "session-slow") return new Promise((resolve, reject) => heldLoads.push({ resolve, reject }))
   return match ? HISTORY[match[1]] : { ratings: {} }
 })
 vi.mock("@/lib/auth-fetch", async (importOriginal) => ({
@@ -80,6 +83,7 @@ async function submit(text: string) {
 let network: string[] = []
 
 beforeEach(() => {
+  heldLoads = []
   network = blockNetwork()
   localStorage.clear()
   openSession = null
@@ -143,6 +147,48 @@ describe("switching chats", () => {
       is_followup: true,
     })
     expect(authPost).not.toHaveBeenCalled()
+  })
+
+  it("when a chat fails to load, a follow-up goes to the chat still on screen", async () => {
+    render(<AppPage />)
+    await open("question A", "session-a", "answer A")
+
+    await act(async () => openSession?.("question C", "session-offline"))
+    await waitFor(() => expect(screen.getByText(/Failed to load conversation/)).toBeInTheDocument())
+    expect(screen.getByText("answer A")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("question A")
+
+    streamResearch.mockImplementation(async function* () {
+      yield { type: "token", text: "ok" }
+      yield { type: "done", session_id: "session-a", citations: [], metadata: {} }
+    })
+    await submit("next question")
+    await waitFor(() => expect(streamResearch).toHaveBeenCalledTimes(1))
+    expect(streamResearch.mock.calls[0][0]).toMatchObject({ session_id: "session-a", is_followup: true })
+  })
+
+  it("a late failure from an earlier click doesn't undo a newer load of the same chat", async () => {
+    render(<AppPage />)
+    await open("question A", "session-a", "answer A")
+
+    await act(async () => openSession?.("question S", "session-slow"))
+    await act(async () => openSession?.("question S", "session-slow"))
+    await act(async () => heldLoads[1].resolve({ messages: [
+      { id: "s1", role: "user", content: "question S", created_at: "" },
+      { id: "s2", role: "assistant", content: "answer S", created_at: "" },
+    ] }))
+    await waitFor(() => expect(screen.getByText("answer S")).toBeInTheDocument())
+    await act(async () => heldLoads[0].reject(new Error("network down")))
+
+    expect(screen.queryByText(/Failed to load conversation/)).not.toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("question S")
+    streamResearch.mockImplementation(async function* () {
+      yield { type: "token", text: "ok" }
+      yield { type: "done", session_id: "session-slow", citations: [], metadata: {} }
+    })
+    await submit("next question")
+    await waitFor(() => expect(streamResearch).toHaveBeenCalledTimes(1))
+    expect(streamResearch.mock.calls[0][0]).toMatchObject({ session_id: "session-slow", is_followup: true })
   })
 
   it("reselecting the chat that's already open keeps a typed draft", async () => {
