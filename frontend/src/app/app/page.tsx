@@ -192,6 +192,8 @@ export default function Home() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const refusalRef = useRef<HTMLDivElement>(null)
+  const sessionLoadRef = useRef(0)
+  const restoreChatRef = useRef<{ id: string | null; query: string | null } | null>(null)
   const mainContainerRef = useRef<HTMLDivElement>(null)
   const streamBufferRef = useRef<{ id: string; text: string } | null>(null)
   const flushTimerRef = useRef<number | null>(null)
@@ -406,6 +408,10 @@ export default function Home() {
         pendingQueryRef.current = null
         setSearchBarKey((k) => k + 1)
       }
+      // Only the latest load may touch the screen. On failure we go back to the chat that was
+      // showing before the first of any overlapping loads, since none of them replaced it.
+      const load = ++sessionLoadRef.current
+      restoreChatRef.current ??= { id: currentSessionId, query: activeQuery }
       setIsLoading(true)
       setIsLoadingSession(true)
       setError(null)
@@ -414,6 +420,8 @@ export default function Home() {
 
       withAuthRedirect(() => authGet<any>(`${API_URL}/api/history/${sessionId}`))
         .then((data) => {
+          if (load !== sessionLoadRef.current) return
+          restoreChatRef.current = null
           const response = { data }
           if (response.data.messages?.length) {
             setMessages(response.data.messages)
@@ -438,6 +446,12 @@ export default function Home() {
         })
         .catch((err) => {
           console.error("Failed to load session:", err)
+          if (load !== sessionLoadRef.current) return
+          const shown = restoreChatRef.current
+          restoreChatRef.current = null
+          // The previous chat is still on screen, so follow-ups must keep going to it.
+          setCurrentSessionId(shown?.id ?? null)
+          setActiveQuery(shown?.query ?? null)
           setError("Failed to load conversation")
         })
         .finally(() => {
@@ -445,6 +459,8 @@ export default function Home() {
           setIsLoadingSession(false)
         })
     } else {
+      sessionLoadRef.current++
+      restoreChatRef.current = null
       setMessages([])
       setError(null)
       setRefusal(null)
