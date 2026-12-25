@@ -302,13 +302,17 @@ def _domain(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
+def _context_text(content: str) -> str:
+    words = content.split()
+    if len(words) > 400:
+        return " ".join(words[:400]) + "..."
+    return content
+
+
 def _format_search_context(sources: List[Dict[str, Any]]) -> str:
     parts = []
     for i, source in enumerate(sources, 1):
-        content = source.get("content", "")
-        words = content.split()
-        if len(words) > 400:
-            content = " ".join(words[:400]) + "..."
+        content = _context_text(source.get("content", ""))
 
         parts.append(
             f"[Source {i}] {source.get('title', 'Untitled')}\n"
@@ -337,6 +341,13 @@ def _build_synthesis_prompt(query: str, sources: List[Dict[str, Any]]) -> str:
     return SYNTHESIS_PROMPT.format(
         search_context=_format_search_context(sources), query=query, missing_instance=missing_instance
     )
+
+
+def _answer_sources(sources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [
+        {"url": s["url"], "title": s.get("title", ""), "excerpt": _context_text(s.get("content", ""))}
+        for s in sources
+    ]
 
 
 def _build_citations(sources: List[Dict[str, Any]], query: str) -> List[Dict[str, Any]]:
@@ -537,7 +548,8 @@ async def research_complete(query: str) -> Dict[str, Any]:
         "analytics": _research_analytics(
             stats, sub_queries, search_results, response_text, "parallel_v2",
             decomp_time, search_time, synthesis_time
-        )
+        ),
+        "sources": _answer_sources(search_results["sources"]),
     }
 
 
@@ -633,7 +645,8 @@ async def research_stream(query: str) -> AsyncIterator[Dict[str, Any]]:
         "analytics": _research_analytics(
             stats, sub_queries, search_results, response_text, "stream_v1",
             decomp_time, search_time, synthesis_time, ttft
-        )
+        ),
+        "sources": _answer_sources(sources),
     }
 
 

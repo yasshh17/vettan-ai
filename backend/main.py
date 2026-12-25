@@ -38,6 +38,7 @@ from agent.research_pipeline import (
     research_stream,
     handle_followup_stream
 )
+from agent import evidence_map
 from database.supabase_client_v2 import (
     get_database_v2,
     get_user_scoped_db,
@@ -384,7 +385,8 @@ def _persist_new_session(
     citations: List[Dict[str, Any]],
     metadata: Dict[str, Any],
     messages: List[Dict[str, Any]],
-    user_id: str
+    user_id: str,
+    sources: Optional[List[Dict[str, Any]]] = None
 ) -> None:
     """Save a new session and its messages, retrying once. `db` must be the caller's scoped handle."""
     started = time.perf_counter()
@@ -408,6 +410,7 @@ def _persist_new_session(
                 return
             if saved:
                 logger.info(f"[DB] saved session {session_id[:8]} ({time.perf_counter() - started:.2f}s)")
+                _save_answer_sources(db, session_id, messages, sources, user_id)
                 return
             if attempt == 1:
                 logger.warning(f"Save of session {session_id[:8]} failed, retrying once")
@@ -415,6 +418,26 @@ def _persist_new_session(
         logger.error(f"Save of session {session_id[:8]} failed after retry; answer was returned but not persisted")
     except Exception as e:
         logger.error(f"Save of session {session_id[:8]} crashed: {e}")
+        observability.capture(e)
+
+
+def _save_answer_sources(
+    db,
+    session_id: str,
+    messages: List[Dict[str, Any]],
+    sources: Optional[List[Dict[str, Any]]],
+    user_id: str
+) -> None:
+    if not evidence_map.ENABLED or not sources:
+        return
+    answer = next((m for m in messages if m.get('role') == 'assistant'), None)
+    if answer is None:
+        return
+    try:
+        if not db.add_message_sources(session_id, answer['id'], sources, user_id):
+            logger.warning(f"Sources for session {session_id[:8]} not saved; it can't be mapped")
+    except Exception as e:
+        logger.warning(f"Saving sources for session {session_id[:8]} crashed: {type(e).__name__}")
         observability.capture(e)
 
 
@@ -706,7 +729,8 @@ async def research(
                     result.get('citations', []),
                     dict(result.get('metadata', {})),
                     [user_msg, assistant_msg],
-                    user.id
+                    user.id,
+                    result.get('sources')
                 )
             else:
                 logger.warning("Result not saved (database unavailable or output too short)")
@@ -958,7 +982,8 @@ async def research_stream_endpoint(
                     _persist_new_session,
                     db, session_id, request.query, output,
                     final["citations"], dict(metadata),
-                    [user_msg, assistant_msg], user.id
+                    [user_msg, assistant_msg], user.id,
+                    final.get("sources")
                 )
                 saved = True
             else:
@@ -1568,6 +1593,148 @@ async def get_feedback(session_id: uuid.UUID, user: AuthedUser = Depends(read_us
         observability.capture(e)
         raise HTTPException(status_code=500, detail="Failed to fetch feedback")
     return {"ratings": ratings}
+
+
+class EvidenceMapRequest(BaseModel):
+    session_id: uuid.UUID
+    message_id: uuid.UUID
+
+
+_MAP_FAILED = "Couldn't build the map. You weren't charged."
+_NO_MAP = "Too little of this answer is backed by its sources to make a map. You weren't charged."
+
+
+def _require_evidence_map() -> None:
+    if not evidence_map.ENABLED:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+def _map_refusal(status: int, code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=status, detail={"code": code, "message": message})
+
+
+def _map_payload(row: Dict[str, Any]) -> Dict[str, Any]:
+    status = row.get("status")
+    payload = {
+        "status": status,
+        "map": row.get("map") if status == "ready" else None,
+        "error": row.get("error") if status == "failed" else None,
+    }
+    if status == "no_map":
+        payload.update(reason=row.get("error"), message=_NO_MAP)
+    return payload
+
+
+def _question_and_answer(history: List[Dict[str, Any]], message_id: str):
+    for i, msg in enumerate(history):
+        if msg.get("id") != message_id:
+            continue
+        if msg.get("role") != "assistant":
+            return None, None
+        question = next(
+            (m for m in reversed(history[:i]) if m.get("role") == "user"), None
+        )
+        return (question or {}).get("content", ""), msg
+    return None, None
+
+
+@app.get("/api/evidence-map")
+async def get_evidence_map(
+    session_id: uuid.UUID,
+    message_id: uuid.UUID,
+    user: AuthedUser = Depends(read_user)
+):
+    _require_evidence_map()
+    db = _db_for(user)
+    if not db or not db.is_connected:
+        raise HTTPException(status_code=503, detail="Database not connected")
+    row = await asyncio.to_thread(db.get_evidence_map, str(session_id), str(message_id), user.id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Map not found")
+    return _map_payload(row)
+
+
+@app.post("/api/evidence-map")
+async def build_evidence_map(body: EvidenceMapRequest, user: AuthedUser = Depends(research_user)):
+    _require_evidence_map()
+    session_id, message_id = str(body.session_id), str(body.message_id)
+    db = _db_for(user)
+    if not db or not db.is_connected:
+        raise HTTPException(status_code=503, detail="Database not connected")
+
+    history = await asyncio.to_thread(db.get_conversation_history, session_id, user.id)
+    question, answer = _question_and_answer(history, message_id)
+    if answer is None:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if (answer.get("metadata") or {}).get("is_followup"):
+        raise _map_refusal(409, "no_sources_of_its_own", "A follow-up has no sources of its own to map.")
+
+    existing = await asyncio.to_thread(db.get_evidence_map, session_id, message_id, user.id)
+    if existing and existing.get("status") in ("ready", "no_map"):
+        return _map_payload(existing)
+    if existing and existing.get("status") == "building" and not evidence_map.is_stale(existing):
+        raise _map_refusal(409, "in_progress", "This map is already being built.")
+
+    sources = await asyncio.to_thread(db.get_message_sources, session_id, message_id, user.id)
+    if not sources:
+        raise _map_refusal(409, "no_sources", "This answer has no saved sources to map.")
+
+    if not await _research_slots.try_acquire(user.id):
+        audit.record("inflight_rejected", user_id=user.id)
+        raise HTTPException(status_code=429, detail=_TOO_MANY_IN_FLIGHT)
+    try:
+        claimed = await asyncio.to_thread(
+            db.claim_evidence_map, session_id, message_id, user.id,
+            evidence_map.MODEL, evidence_map.stale_before()
+        )
+        if not claimed:
+            raise _map_refusal(409, "in_progress", "This map is already being built.")
+
+        try:
+            reservation = await spend_guard.charge(_spend_store, user.id, "research", evidence_map.COST_USD)
+        except HTTPException:
+            await asyncio.to_thread(
+                db.finish_evidence_map, session_id, message_id, user.id, "failed", None, "not_charged"
+            )
+            raise
+
+        async def fail(code: str) -> None:
+            await spend_guard.refund(_spend_store, reservation)
+            await asyncio.to_thread(
+                db.finish_evidence_map, session_id, message_id, user.id, "failed", None, code
+            )
+
+        try:
+            built = await evidence_map.build_with_timeout(question, answer.get("content", ""), sources)
+            verdict = await moderation.check(evidence_map.moderation_text(built), "output", user.id)
+            if verdict.flagged:
+                raise evidence_map.MapBuildError("moderation")
+        except evidence_map.MapBuildError as e:
+            if e.code == "too_few_steps":
+                await spend_guard.refund(_spend_store, reservation)
+                await asyncio.to_thread(
+                    db.finish_evidence_map, session_id, message_id, user.id, "no_map", None, e.code
+                )
+                return _map_payload({"status": "no_map", "error": e.code})
+            logger.warning(f"Evidence map for {message_id[:8]} failed: {e.code}")
+            await fail(e.code)
+            raise HTTPException(status_code=502, detail=_MAP_FAILED)
+        except asyncio.CancelledError:
+            await fail("cancelled")
+            raise
+        except Exception as e:
+            logger.error(f"Evidence map for {message_id[:8]} crashed: {type(e).__name__}")
+            observability.capture(e)
+            await fail("error")
+            raise HTTPException(status_code=502, detail=_MAP_FAILED)
+
+        if not await asyncio.to_thread(
+            db.finish_evidence_map, session_id, message_id, user.id, "ready", built, None
+        ):
+            logger.error(f"Evidence map for {message_id[:8]} built but not saved")
+        return {"status": "ready", "map": built, "error": None}
+    finally:
+        _research_slots.release(user.id)
 
 
 @app.delete("/api/history/{session_id}")

@@ -82,7 +82,7 @@ async def fake_moderation(text, source, user_id=""):
     return moderation.CLEAN
 
 
-def fake_persist(db, session_id, query, report, citations, metadata, messages, user_id):
+def fake_persist(db, session_id, query, report, citations, metadata, messages, user_id, sources=None):
     gates = state["gates"]
     if gates.persist_hold:
         gates.persist_started.set()
