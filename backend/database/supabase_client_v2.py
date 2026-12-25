@@ -835,18 +835,21 @@ class VettanDatabaseV2:
         message_id: str,
         user_id: str,
         model: str,
-        stale_before: datetime
-    ) -> bool:
+        stale_before: datetime,
+        attempts_reset_before: Optional[datetime] = None,
+        writer: Any = None
+    ) -> Optional[Dict[str, Any]]:
         if not self.is_connected or not self.client:
-            return False
+            return None
         if not self.owns_session(session_id, user_id):
-            return False
+            return None
+        writer = writer or self.client
         now = datetime.now(timezone.utc).isoformat()
         try:
             existing = self.get_evidence_map(session_id, message_id, user_id)
             if existing is None:
                 try:
-                    response = self.client.table('evidence_maps').insert({
+                    response = writer.table('evidence_maps').insert({
                         'message_id': message_id,
                         'session_id': session_id,
                         'status': 'building',
@@ -856,21 +859,24 @@ class VettanDatabaseV2:
                     }).execute()
                 except Exception as e:
                     if _is_duplicate_key(e):
-                        return False
+                        return None
                     raise
-                return bool(response.data)
+                return {'token': now, 'attempts': 1, 'previous': 0, 'row': None} if response.data else None
 
             status = existing.get('status')
             started = _parse_ts(existing.get('started_at'))
             if status in ('ready', 'no_map'):
-                return False
+                return None
             if status == 'building' and started is not None and started > stale_before:
-                return False
+                return None
 
-            response = self.client.table('evidence_maps').update({
+            previous = int(existing.get('attempts') or 0)
+            if attempts_reset_before is not None and (started is None or started < attempts_reset_before):
+                previous = 0
+            response = writer.table('evidence_maps').update({
                 'status': 'building',
                 'model': model,
-                'attempts': int(existing.get('attempts') or 0) + 1,
+                'attempts': previous + 1,
                 'started_at': now,
                 'finished_at': None,
                 'error': None,
@@ -881,10 +887,13 @@ class VettanDatabaseV2:
                 .eq('status', status) \
                 .eq('started_at', existing.get('started_at')) \
                 .execute()
-            return bool(response.data)
+            if not response.data:
+                return None
+            row = {k: existing.get(k) for k in ('status', 'error', 'attempts', 'started_at', 'finished_at', 'map', 'model')}
+            return {'token': now, 'attempts': previous + 1, 'previous': previous, 'row': row}
         except Exception as e:
             logger.warning("Failed to claim evidence map for %s: %s", message_id[:8], type(e).__name__)
-            return False
+            return None
 
     def finish_evidence_map(
         self,
@@ -893,26 +902,60 @@ class VettanDatabaseV2:
         user_id: str,
         status: str,
         map_json: Optional[Dict[str, Any]] = None,
-        error: Optional[str] = None
+        error: Optional[str] = None,
+        token: Optional[str] = None,
+        writer: Any = None
     ) -> bool:
         if not self.is_connected or not self.client:
             return False
         if not self.owns_session(session_id, user_id):
             return False
+        writer = writer or self.client
+        values = {
+            'status': status,
+            'map': map_json,
+            'error': error,
+            'finished_at': datetime.now(timezone.utc).isoformat(),
+        }
         try:
-            response = self.client.table('evidence_maps').update({
-                'status': status,
-                'map': map_json,
-                'error': error,
-                'finished_at': datetime.now(timezone.utc).isoformat(),
-            }) \
+            query = writer.table('evidence_maps').update(values) \
                 .eq('session_id', session_id) \
                 .eq('message_id', message_id) \
-                .eq('status', 'building') \
-                .execute()
+                .eq('status', 'building')
+            if token is not None:
+                query = query.eq('started_at', token)
+            response = query.execute()
             return bool(response.data)
         except Exception as e:
             logger.warning("Failed to finish evidence map for %s: %s", message_id[:8], type(e).__name__)
+            return False
+
+    def release_evidence_map(
+        self,
+        session_id: str,
+        message_id: str,
+        user_id: str,
+        token: str,
+        previous: Optional[Dict[str, Any]],
+        writer: Any = None
+    ) -> bool:
+        if not self.is_connected or not self.client:
+            return False
+        if not self.owns_session(session_id, user_id):
+            return False
+        writer = writer or self.client
+        try:
+            table = writer.table('evidence_maps')
+            query = table.delete() if previous is None else table.update(previous)
+            response = query \
+                .eq('session_id', session_id) \
+                .eq('message_id', message_id) \
+                .eq('status', 'building') \
+                .eq('started_at', token) \
+                .execute()
+            return bool(response.data)
+        except Exception as e:
+            logger.warning("Failed to release evidence map for %s: %s", message_id[:8], type(e).__name__)
             return False
 
     def health_check(self) -> bool:

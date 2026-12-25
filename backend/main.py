@@ -88,11 +88,19 @@ if os.getenv("REDIS_URL", "").strip():
     _research_slots = RedisConcurrencySlots(
         _redis, per_key=RESEARCH_SLOTS_PER_USER, total=RESEARCH_SLOTS_GLOBAL
     )
+    _map_slots = RedisConcurrencySlots(
+        _redis, per_key=evidence_map.MAP_SLOTS_PER_USER, total=evidence_map.MAP_SLOTS_GLOBAL,
+        key_prefix="mapslots:"
+    )
 else:
     _rate_limit_store = InMemoryTokenBucketStore()
     _research_slots = ConcurrencySlots(
         per_key=RESEARCH_SLOTS_PER_USER,
         total=RESEARCH_SLOTS_GLOBAL,
+    )
+    _map_slots = ConcurrencySlots(
+        per_key=evidence_map.MAP_SLOTS_PER_USER,
+        total=evidence_map.MAP_SLOTS_GLOBAL,
     )
 
 # Daily spend caps. The token buckets limit rate, not total.
@@ -1602,6 +1610,9 @@ class EvidenceMapRequest(BaseModel):
 
 _MAP_FAILED = "Couldn't build the map. You weren't charged."
 _NO_MAP = "Too little of this answer is backed by its sources to make a map. You weren't charged."
+_MAP_BUSY = "Another map is still being built. Try again in a minute."
+_MAPS_UNAVAILABLE = "Evidence maps aren't available right now."
+_TOO_MANY_ATTEMPTS = "This map couldn't be built after 3 tries. You can try again in 24 hours."
 
 
 def _require_evidence_map() -> None:
@@ -1617,7 +1628,7 @@ def _map_payload(row: Dict[str, Any]) -> Dict[str, Any]:
     status = row.get("status")
     payload = {
         "status": status,
-        "map": row.get("map") if status == "ready" else None,
+        "map": evidence_map.public_map(row.get("map")) if status == "ready" else None,
         "error": row.get("error") if status == "failed" else None,
     }
     if status == "no_map":
@@ -1674,35 +1685,57 @@ async def build_evidence_map(body: EvidenceMapRequest, user: AuthedUser = Depend
         return _map_payload(existing)
     if existing and existing.get("status") == "building" and not evidence_map.is_stale(existing):
         raise _map_refusal(409, "in_progress", "This map is already being built.")
+    if evidence_map.attempts_locked(existing):
+        raise _map_refusal(409, "too_many_attempts", _TOO_MANY_ATTEMPTS)
 
     sources = await asyncio.to_thread(db.get_message_sources, session_id, message_id, user.id)
     if not sources:
         raise _map_refusal(409, "no_sources", "This answer has no saved sources to map.")
+    writer = get_admin_client()
+    if writer is None:
+        raise HTTPException(status_code=503, detail=_MAPS_UNAVAILABLE)
 
-    if not await _research_slots.try_acquire(user.id):
+    slot_key = f"map:{user.id}"
+    if not await _map_slots.try_acquire(user.id):
         audit.record("inflight_rejected", user_id=user.id)
-        raise HTTPException(status_code=429, detail=_TOO_MANY_IN_FLIGHT)
+        raise HTTPException(status_code=429, detail=_MAP_BUSY)
+    research_held = False
     try:
-        claimed = await asyncio.to_thread(
+        research_held = await _research_slots.try_acquire(slot_key)
+        if not research_held:
+            audit.record("inflight_rejected", user_id=user.id)
+            raise HTTPException(status_code=429, detail=_TOO_MANY_IN_FLIGHT)
+        claim = await asyncio.to_thread(
             db.claim_evidence_map, session_id, message_id, user.id,
-            evidence_map.MODEL, evidence_map.stale_before()
+            evidence_map.MODEL, evidence_map.stale_before(),
+            datetime.now(timezone.utc) - evidence_map.ATTEMPT_WINDOW, writer
         )
-        if not claimed:
+        if not claim:
             raise _map_refusal(409, "in_progress", "This map is already being built.")
+        token = claim["token"]
+
+        async def finish(status: str, built: Optional[Dict[str, Any]], code: Optional[str]) -> bool:
+            return await asyncio.to_thread(
+                db.finish_evidence_map, session_id, message_id, user.id, status, built, code, token, writer
+            )
+
+        async def release() -> None:
+            await asyncio.to_thread(
+                db.release_evidence_map, session_id, message_id, user.id, token, claim["row"], writer
+            )
 
         try:
             reservation = await spend_guard.charge(_spend_store, user.id, "research", evidence_map.COST_USD)
         except HTTPException:
-            await asyncio.to_thread(
-                db.finish_evidence_map, session_id, message_id, user.id, "failed", None, "not_charged"
-            )
+            await release()
             raise
+
+        partial_retry_used = bool(((claim["row"] or {}).get("map") or {}).get("pages_partial"))
 
         async def fail(code: str) -> None:
             await spend_guard.refund(_spend_store, reservation)
-            await asyncio.to_thread(
-                db.finish_evidence_map, session_id, message_id, user.id, "failed", None, code
-            )
+            marker = {"pages_partial": True} if partial_retry_used or code == "pages_partial" else None
+            await finish("failed", marker, code)
 
         try:
             built = await evidence_map.build_with_timeout(question, answer.get("content", ""), sources)
@@ -1711,16 +1744,19 @@ async def build_evidence_map(body: EvidenceMapRequest, user: AuthedUser = Depend
                 raise evidence_map.MapBuildError("moderation")
         except evidence_map.MapBuildError as e:
             if e.code == "too_few_steps":
+                unread = any(not p.get("page_read") for p in (e.partial or {}).get("sources", []))
+                if unread and not partial_retry_used:
+                    await fail("pages_partial")
+                    raise HTTPException(status_code=502, detail=_MAP_FAILED)
                 await spend_guard.refund(_spend_store, reservation)
-                await asyncio.to_thread(
-                    db.finish_evidence_map, session_id, message_id, user.id, "no_map", None, e.code
-                )
+                await finish("no_map", None, e.code)
                 return _map_payload({"status": "no_map", "error": e.code})
             logger.warning(f"Evidence map for {message_id[:8]} failed: {e.code}")
             await fail(e.code)
             raise HTTPException(status_code=502, detail=_MAP_FAILED)
         except asyncio.CancelledError:
-            await fail("cancelled")
+            await spend_guard.refund(_spend_store, reservation)
+            await release()
             raise
         except Exception as e:
             logger.error(f"Evidence map for {message_id[:8]} crashed: {type(e).__name__}")
@@ -1728,13 +1764,20 @@ async def build_evidence_map(body: EvidenceMapRequest, user: AuthedUser = Depend
             await fail("error")
             raise HTTPException(status_code=502, detail=_MAP_FAILED)
 
-        if not await asyncio.to_thread(
-            db.finish_evidence_map, session_id, message_id, user.id, "ready", built, None
-        ):
-            logger.error(f"Evidence map for {message_id[:8]} built but not saved")
-        return {"status": "ready", "map": built, "error": None}
+        if await finish("ready", built, None):
+            return {"status": "ready", "map": evidence_map.public_map(built), "error": None}
+        row = await asyncio.to_thread(db.get_evidence_map, session_id, message_id, user.id)
+        if row and row.get("status") == "ready" and row.get("map"):
+            if evidence_map.started_at(row) != evidence_map.started_at({"started_at": token}):
+                await spend_guard.refund(_spend_store, reservation)
+            return _map_payload(row)
+        logger.error(f"Evidence map for {message_id[:8]} built but not saved; refunded")
+        await spend_guard.refund(_spend_store, reservation)
+        return {"status": "ready", "map": evidence_map.public_map(built), "error": None}
     finally:
-        _research_slots.release(user.id)
+        if research_held:
+            _research_slots.release(slot_key)
+        _map_slots.release(user.id)
 
 
 @app.delete("/api/history/{session_id}")

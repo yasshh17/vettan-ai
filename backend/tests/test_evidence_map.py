@@ -109,8 +109,8 @@ check("a row carries its column labels and heading",
 check("a list item carries its heading", table_units[3]["heading"] == "Key features:")
 
 SYMPTOMS = "Symptoms of a blockage in cats\nVomiting\nWeakness\nLoss of appetite\nSee a vet if any of these last a day."
-check("a run of short lines is a list, not a stack of headings",
-      [k for k, _ in units(SYMPTOMS)] == ["item", "item", "item", "item", "sentence"], str(units(SYMPTOMS)))
+check("a run of short lines is short lines, not a stack of headings",
+      [k for k, _ in units(SYMPTOMS)] == ["short", "short", "short", "short", "sentence"], str(units(SYMPTOMS)))
 check("a line that starts lowercase continues the one before",
       [t for _, t in units("Cells grow and\ndivide when they get old. Then they die.")]
       == ["Cells grow and\ndivide when they get old.", "Then they die."])
@@ -182,7 +182,7 @@ RAW = {
     ],
     "things_to_know": [
         {"label": "Chunking: not described", "kind": "gap", "citations": []},
-        {"label": "Retrieval can hurt", "kind": "caveat", "citations": [c("S2", 1)]},
+        {"label": "Some studies find retrieval can hurt", "kind": "caveat", "citations": [c("S2", 1)]},
         {"label": "Made-up caveat", "kind": "caveat", "citations": [c("S1", 99)]},
         {"label": "One-sided dispute", "kind": "dispute", "citations": [c("S2", 1)]},
     ],
@@ -196,7 +196,7 @@ check("a step in an unknown group lands in Other", draft_steps["d"]["group_id"] 
 
 items = em.support_items(draft)
 check("the check gets every step that has a citation",
-      [i["id"] for i in items] == ["step:a", "step:b", "step:c", "step:d", "step:f", "step:g"],
+      [i["id"] for i in items] == ["step:a", "step:b", "step:c", "step:d", "step:f", "step:g", "thing:1"],
       str([i["id"] for i in items]))
 support_text = em.support_messages(items)[1]["content"]
 check("the check never sees the first model's status",
@@ -209,6 +209,7 @@ RESULTS = {
     "step:d": {"status": "contradicted", "reason": "Says the opposite."},
     "step:f": {"status": "insufficient", "reason": "Doesn't say this."},
     "step:g": {"status": "partial", "reason": "Part of it."},
+    "thing:1": {"status": "supported", "reason": "States it."},
 }
 out = em.apply_support(draft, RESULTS)
 steps = {s["id"]: s for s in out["steps"]}
@@ -228,7 +229,7 @@ check("proposed, removed and kept steps are counted",
 check("status counts add up to the steps", sum(counts["steps_by_status"].values()) == counts["steps"])
 kinds = [(t["kind"], t["label"]) for t in out["things_to_know"]]
 check("a gap needs no citation, a caveat does, a dispute needs two sources",
-      kinds == [("gap", "Chunking: not described"), ("caveat", "Retrieval can hurt")], str(kinds))
+      kinds == [("gap", "Chunking: not described"), ("caveat", "Some studies find retrieval can hurt")], str(kinds))
 check("things to know aren't counted as steps", counts["things_to_know"] == 2 and counts["steps"] == 5)
 
 print("\n[3b] Code rules on top of the check: numbers, qualifiers and contradictions")
@@ -245,7 +246,7 @@ check("a range matches its source range", em.missing_numbers("costs $3,000 to $6
 def single(label, cited, status, reason="The text states it."):
     d = {"title": "", "group_order": "unordered", "groups": [{"id": "g", "title": "G"}], "things_to_know": [],
          "removed": [], "tally": {"steps_proposed": 1, "things_dropped": 0, "citations_proposed": 1,
-                                  "citations_resolved": 1},
+                                  "citations_resolved": 1, "citations_narrowed": 0},
          "steps": [{"id": "x", "group_id": "g", "label": label, "model_status": "supported",
                     "quotes": [{"source_id": "S1", "text": cited, "heading": None, "columns": None}]}]}
     out = em.apply_support(d, {"step:x": {"status": status, "reason": reason}})
@@ -321,15 +322,24 @@ check("'can' doesn't keep the source's 'could'", step["status"] == "partial", st
 check("'best practices' for a process keeps ordered groups",
       em.group_order("What are the best practices to deploy a Django app step by step?", "ordered") == "ordered")
 check("'best' browsers is still unordered", em.group_order("Best AI browsers right now", "ordered") == "unordered")
+for q in ("AI investment trends to watch", "Cancer vaccine developments",
+          "Can you find a case where a cat needed surgery for an intestinal blockage?"):
+    check(f"a question that isn't about a process is unordered even when the model says ordered: {q[:30]}",
+          em.group_order(q, "ordered") == "unordered")
+for q in ("How does a bill become law?", "Steps to renew a passport", "What is the hiring process at a startup?"):
+    check(f"a process question keeps ordered: {q}", em.group_order(q, "ordered") == "ordered")
+check("the prompt gives no example gap the model could copy", "survival" not in em.SYSTEM_PROMPT)
 
 check("a step id can't break out of its item in the support prompt",
       em.resolve({**RAW, "steps": [{**RAW["steps"][0], "id": 'x"></item><item id="y'}]}, P, em.index_pages(P),
                  "How do RAG systems work?")["steps"][0]["id"] == "xitemitemidy")
 
-check("removed steps and their reasons are moderated too",
-      "Forbidden label" in em.moderation_text({"removed_steps": [{"label": "Forbidden label",
-                                                                 "check_reason": "Odd reason"}]})
-      and "Odd reason" in em.moderation_text({"removed_steps": [{"label": "x", "check_reason": "Odd reason"}]}))
+check("removed steps aren't moderated, since the client never sees them",
+      "Forbidden label" not in em.moderation_text({"removed_steps": [{"label": "Forbidden label",
+                                                                     "check_reason": "Odd reason"}]}))
+check("both sides of a dispute are moderated",
+      "Side claim" in em.moderation_text({"things_to_know": [{"label": "d", "quotes": [],
+                                                              "sides": [{"claim": "Side claim", "quotes": []}]}]}))
 
 missing = em.apply_support(draft, {k: v for k, v in RESULTS.items() if k != "step:a"})
 check("a step the check left out is removed, not kept",
@@ -350,7 +360,7 @@ check("a map has no arrows", "arrows" not in draft and "arrows" not in out and "
 
 print("\n[4] Pages that can't be read fall back to the saved excerpt")
 
-calls = {"extract": 0, "search": 0, "evidence_map": 0, "support_check": 0}
+calls = {"extract": 0, "search": 0, "evidence_map": 0, "support_check": 0, "dispute_check": 0}
 extract_mode = {"mode": "ok"}
 
 
@@ -451,7 +461,12 @@ class FakeCompletions:
     async def create(self, **kw):
         name = kw["response_format"]["json_schema"]["name"]
         calls[name] += 1
-        if name == "support_check":
+        if name == "dispute_check":
+            ids = re.findall(r'<pair id="([^"]+)">', kw["messages"][1]["content"])
+            content = json.dumps({"pairs": [{"id": i, "verdict": "disagree",
+                                             "reason": "Source 2 contradicts source 1."} for i in ids]})
+            usage = NS(prompt_tokens=200, completion_tokens=50)
+        elif name == "support_check":
             if support_mode["mode"] == "raise":
                 raise RuntimeError("upstream 503")
             status = "insufficient" if support_mode["mode"] == "insufficient" else "supported"
@@ -493,6 +508,8 @@ class FakeDB:
         self.sources = {A_ID: list(SOURCES)}
         self.maps = {}
         self.saved_sources = []
+        self.fail_finish = 0
+        self.writers = []
 
     def check_schema(self):
         return True
@@ -506,18 +523,39 @@ class FakeDB:
     def get_evidence_map(self, session_id, message_id, user_id):
         return self.maps.get(message_id) if user_id == self.owner else None
 
-    def claim_evidence_map(self, session_id, message_id, user_id, model, stale_before):
+    def claim_evidence_map(self, session_id, message_id, user_id, model, stale_before, reset_before=None,
+                           writer=None):
+        self.writers.append(writer)
         row = self.maps.get(message_id)
         if row and (row["status"] in ("ready", "no_map") or (row["status"] == "building" and not em.is_stale(row))):
+            return None
+        previous = (row or {}).get("attempts", 0)
+        if row and reset_before is not None and em.started_at(row) < reset_before:
+            previous = 0
+        token = datetime.now(timezone.utc).isoformat()
+        self.maps[message_id] = {**(row or {}), "status": "building", "map": None, "error": None, "model": model,
+                                 "attempts": previous + 1, "started_at": token}
+        return {"token": token, "attempts": previous + 1, "previous": previous, "row": dict(row) if row else None}
+
+    def release_evidence_map(self, session_id, message_id, user_id, token, previous, writer=None):
+        self.writers.append(writer)
+        row = self.maps.get(message_id)
+        if not row or row["status"] != "building" or row["started_at"] != token:
             return False
-        self.maps[message_id] = {"status": "building", "map": None, "error": None, "model": model,
-                                 "attempts": (row or {}).get("attempts", 0) + 1,
-                                 "started_at": datetime.now(timezone.utc).isoformat()}
+        if previous is None:
+            del self.maps[message_id]
+        else:
+            self.maps[message_id] = dict(previous)
         return True
 
-    def finish_evidence_map(self, session_id, message_id, user_id, status, map_json=None, error=None):
+    def finish_evidence_map(self, session_id, message_id, user_id, status, map_json=None, error=None,
+                            token=None, writer=None):
+        self.writers.append(writer)
         row = self.maps.get(message_id)
-        if not row or row["status"] != "building":
+        if not row or row["status"] != "building" or (token is not None and row["started_at"] != token):
+            return False
+        if self.fail_finish:
+            self.fail_finish -= 1
             return False
         row.update(status=status, map=map_json, error=error)
         return True
@@ -542,6 +580,8 @@ class FakeSpendStore:
 db = FakeDB()
 store = FakeSpendStore()
 main._db_for = lambda user: db
+ADMIN = object()
+main.get_admin_client = lambda: ADMIN
 main._spend_store = store
 spend_guard.ENABLED = True
 who = {"id": ALICE}
@@ -565,9 +605,11 @@ def get(message_id=A_ID):
 
 def reset():
     db.maps.clear()
+    db.fail_finish = 0
     store.reserved.clear()
     store.refunded.clear()
-    calls.update(extract=0, search=0, evidence_map=0, support_check=0)
+    calls.update(extract=0, search=0, evidence_map=0, support_check=0, dispute_check=0)
+    db.writers.clear()
     model_mode["mode"] = "ok"
     support_mode["mode"] = "ok"
     extract_mode["mode"] = "ok"
@@ -674,8 +716,20 @@ check("bad JSON from the model: 502 and refunded",
 reset()
 extract_mode["mode"] = "timeout"
 r = post()
-check("pages that can't be read still build from excerpts", r.status_code == 200, r.text[:120])
-check("  ...and say so", all(s["note"] == em.PAGE_NOTE for s in r.json()["map"]["sources"]))
+check("when no page can be read the map is a temporary failure",
+      r.status_code == 502 and db.maps[A_ID]["error"] == "pages_unavailable" and len(store.refunded) == 1, r.text[:120])
+check("  ...and the model is never called", calls["evidence_map"] == 0)
+reset()
+extract_mode["mode"] = "partial"
+saved_steps = GOOD_MAP["steps"]
+GOOD_MAP["steps"] = saved_steps + [{"id": "s2b", "group_id": "g2", "label": "Retrieved passages can be irrelevant",
+                                    "status": "supported", "citations": [c("S2", 1)]},
+                                   {"id": "s1b", "group_id": "g1", "label": "RAG pairs a retriever with a generator",
+                                    "status": "supported", "citations": [c("S1", 1)]}]
+r = post()
+GOOD_MAP["steps"] = saved_steps
+check("pages that can't be read build from excerpts when another page was read", r.status_code == 200, r.text[:120])
+check("  ...and say so", r.json()["map"]["sources"][0]["note"] == em.PAGE_NOTE, str(r.json()["map"]["sources"]))
 
 NO_MAP = {"status": "no_map", "map": None, "error": None, "reason": "too_few_steps",
           "message": "Too little of this answer is backed by its sources to make a map. You weren't charged."}
@@ -757,6 +811,494 @@ r = post()
 check("a flagged map fails and is refunded",
       r.status_code == 502 and db.maps[A_ID]["error"] == "moderation" and len(store.refunded) == 1, r.text[:120])
 main.moderation.check = orig_moderation
+
+
+print("\n[9] Review fixes: claim rules, things to know, attempts, slots and saving")
+
+
+def quote_of(text, first=1, last=None):
+    return cite(text, first, last)
+
+
+def judged(label, quote, status="supported", reason="The text states it."):
+    return em.judge(label, [quote], {"status": status, "reason": reason})
+
+
+for label, text in (
+        ("Cancer patients saw their tumours shrink after the vaccine",
+         "Some cancer patients saw their tumours shrink after the vaccine."),
+        ("Patients reported fatigue after the second dose", "Some of the patients reported fatigue after the second dose."),
+        ("The new browser blocks most phishing pages", "Some researchers say the new browser blocks most phishing pages.")):
+    status, reason, _ = judged(label, quote_of(text))
+    check(f"dropping 'some' is Partial: {text[:40]}", status == "partial" and '"some"' in reason, f"{status} {reason}")
+TWO = "Some trials were small and short. The vaccine cut the recurrence rate by half in the larger trial."
+status, _, _ = judged("The vaccine cut the recurrence rate by half in the larger trial", quote_of(TWO, 1, 2))
+check("'some' in a different sentence from the supporting one is ignored", status == "supported", status)
+status, _, _ = judged("It works", quote_of("Some studies found a benefit. Others found harm.", 1, 2))
+check("no sentence clearly supports the claim: Partial", status == "partial", status)
+status, _, _ = judged("Vaccine trials ran", quote_of("Some vaccine trials ran in May. Vaccine trials ran again later.", 1, 2))
+check("two sentences tie as the support: Partial", status == "partial", status)
+status, _, _ = judged("Some patients reported fatigue", quote_of("Some of the patients reported fatigue."))
+check("a claim that keeps 'some' stays Supported", status == "supported", status)
+
+DIAB = "The drug lowered blood pressure in patients who were diagnosed with a history of diabetes."
+status, reason, _ = judged("The drug lowered blood pressure in patients", quote_of(DIAB))
+check("filler words are skipped to find the restriction: diabetes", status == "partial" and "diabetes" in reason, reason)
+status, _, _ = judged("The drug lowered blood pressure in diabetic patients", quote_of(DIAB))
+check("'diabetic patients' keeps the restriction in other words", status == "supported", status)
+for where, kept in (("in mice", "in a mouse study"), ("in rats", "in rats"), ("in animals", "in animal studies"),
+                    ("in cells", "in cell cultures"), ("in vitro", "in lab tests")):
+    text = f"The compound slowed tumour growth {where}."
+    status, reason, _ = judged("The compound slowed tumour growth", quote_of(text))
+    check(f"dropping '{where}' is Partial", status == "partial" and where in reason, f"{status} {reason}")
+    status, _, _ = judged(f"The compound slowed tumour growth {kept}", quote_of(text))
+    check(f"  ...'{kept}' keeps it", status == "supported", status)
+status, _, _ = judged("Lung function improved in adults who used to smoke",
+                      quote_of("Lung function improved among adults who were former smokers."))
+check("'used to smoke' keeps 'former smokers'", status == "supported", status)
+status, _, _ = judged("The test was more accurate for women over 50", quote_of("The test was more accurate for women over 50."))
+check("a kept number restriction stays Supported", status == "supported", status)
+check("hypertension and hyperglycemia don't match", not em.same_word("hypertension", "hyperglycemia"))
+check("diabetes and diabetic match", em.same_word("diabetes", "diabetic"))
+check("smoking and smokers match", em.same_word("smoking", "smokers"))
+check("numbers must match exactly", not em.same_word("50", "500") and em.same_word("50", "50"))
+check("words under 5 letters must match exactly", not em.same_word("lung", "lungs"))
+
+SIDE_A = "Retrieval improves answer accuracy on open-domain questions."
+SIDE_B = "Retrieval lowers answer accuracy when passages are irrelevant to the question."
+DP = [{"id": "S1", "text": SIDE_A}, {"id": "S2", "text": SIDE_B}]
+DI = em.index_pages(DP)
+RAW_THINGS = {
+    "title": "t", "group_order": "unordered", "groups": [{"id": "g", "title": "G"}], "steps": [],
+    "things_to_know": [
+        {"label": "Retrieval improves answer accuracy", "kind": "caveat", "citations": [c("S1", 1)], "sides": []},
+        {"label": "Retrieval improves accuracy by 90%", "kind": "caveat", "citations": [c("S1", 1)], "sides": []},
+        {"label": "Retrieval may improve accuracy", "kind": "caveat", "citations": [c("S1", 1)], "sides": []},
+        {"label": "Sources disagree on whether retrieval helps", "kind": "dispute", "citations": [], "sides": [
+            {"claim": "Retrieval improves accuracy", "citations": [c("S1", 1)]},
+            {"claim": "Retrieval lowers accuracy with irrelevant passages", "citations": [c("S2", 1)]}]},
+        {"label": "A dispute that isn't one", "kind": "dispute", "citations": [], "sides": [
+            {"claim": "Retrieval improves accuracy", "citations": [c("S1", 1)]},
+            {"claim": "Irrelevant passages exist", "citations": [c("S2", 1)]}]},
+        {"label": "Same-source dispute", "kind": "dispute", "citations": [], "sides": [
+            {"claim": "x", "citations": [c("S1", 1)]}, {"claim": "y", "citations": [c("S1", 1)]}]},
+        {"label": "Answer accuracy on open-domain questions", "kind": "gap", "citations": [], "sides": []},
+        {"label": "Training cost of the retriever", "kind": "gap", "citations": [], "sides": []},
+        {"label": "Accuracy of retrieval questions", "kind": "gap", "citations": [], "sides": []},
+    ],
+}
+tdraft = em.resolve(RAW_THINGS, DP, DI, "Does retrieval help?")
+check("a dispute whose sides share a source is dropped before the check",
+      [t["label"] for t in tdraft["things_to_know"]].count("Same-source dispute") == 0)
+tdraft["pages_complete"] = True
+for t in tdraft["things_to_know"]:
+    if t["kind"] == "gap":
+        t["evidence"] = em.gap_evidence(t["label"], DP, DI)
+titems = {i["id"] for i in em.support_items(tdraft)}
+check("caveats, both sides of a dispute and gaps with evidence go to the support check",
+      {"thing:0", "thing:3:a", "thing:3:b", "gap:5"} <= titems and "gap:6" not in titems, str(sorted(titems)))
+check("  ...but whether the sides disagree is not a support question", not any(":x" in i for i in titems))
+pairs = em.dispute_items(tdraft)
+check("each dispute goes to the dispute check once", [p["id"] for p in pairs] == ["dispute:3", "dispute:4"], str(pairs))
+dmsg = em.dispute_messages(pairs)[1]["content"]
+check("  ...with both statements and their cited text",
+      "Statement A: Retrieval improves accuracy" in dmsg and SIDE_B in dmsg and "contradicted" not in em.DISPUTE_PROMPT)
+ok = {"status": "supported", "reason": "States it."}
+TRESULTS = {
+    "thing:0": ok, "thing:1": ok, "thing:2": {"status": "partial", "reason": "Narrower."},
+    "thing:3:a": {"status": "supported", "reason": "States it, which contradicts what source 2 says."},
+    "thing:3:b": ok,
+    "dispute:3": {"status": "disagree", "reason": "Source 2 contradicts source 1 on whether retrieval helps."},
+    "thing:4:a": ok, "thing:4:b": ok,
+    "dispute:4": {"status": "different", "reason": "They talk about different things."},
+    "gap:5": {"status": "supported", "reason": "Source 1 covers it."},
+    "gap:7": {"status": "insufficient", "reason": "Not covered."},
+}
+tout = em.apply_support(tdraft, TRESULTS)
+kept_things = [t["label"] for t in tout["things_to_know"]]
+check("a Supported caveat is kept", "Retrieval improves answer accuracy" in kept_things, str(kept_things))
+check("a caveat with a number not in its text is dropped", "Retrieval improves accuracy by 90%" not in kept_things)
+check("a caveat the check calls Partial is dropped", "Retrieval may improve accuracy" not in kept_things)
+check("a real dispute is kept even when the reasons say 'contradicts'",
+      "Sources disagree on whether retrieval helps" in kept_things, str(kept_things))
+no_verdict = em.apply_support(tdraft, {k: v for k, v in TRESULTS.items() if k != "dispute:3"})
+check("a dispute the dispute check didn't answer is dropped",
+      "Sources disagree on whether retrieval helps" not in [t["label"] for t in no_verdict["things_to_know"]])
+check("a dispute whose sides don't disagree on the same point is dropped", "A dispute that isn't one" not in kept_things)
+check("a gap a source covers is dropped", "Answer accuracy on open-domain questions" not in kept_things)
+check("a gap no source mentions is kept", "Training cost of the retriever" in kept_things)
+check("a gap the check finds not covered is kept", "gap:7" in titems and "Accuracy of retrieval questions" in kept_things)
+missing_gap = em.apply_support(tdraft, {k: v for k, v in TRESULTS.items() if k != "gap:7"})
+check("a gap the check didn't answer is dropped",
+      "Accuracy of retrieval questions" not in [t["label"] for t in missing_gap["things_to_know"]])
+check("no evidence field reaches the map", all("evidence" not in t for t in tout["things_to_know"]))
+tdraft["pages_complete"] = False
+check("every gap is dropped when a page was unread or cut short",
+      all(t["kind"] != "gap" for t in em.apply_support(tdraft, TRESULTS)["things_to_know"]))
+check("  ...and no gap is sent to the check", not any(i["id"].startswith("gap:") for i in em.support_items(tdraft)))
+
+MENU = "Home\nAbout us\nPricing plans and more\nThe product costs money per month for teams of any size."
+check("a heading followed by short lines can't be cited alone", cite(SYMPTOMS, 1) is None)
+check("a short line can't be cited alone", cite(SYMPTOMS, 2) is None)
+check("menu text can't be cited alone", cite(MENU, 3) is None, str(units(MENU)))
+check("a short line with a number can", cite("Specs\nWeight 4 kg\nIt ships in a box with a manual and a cable.", 2) is not None)
+check("a short list item with a number can", cite("Plans:\n- Pro costs $5\nAll plans include support for teams.", 1) is not None)
+check("a list item with no number still can", cite(TABLE, 4) is not None and cite(TABLE, 4)["text"] == "- Fast tabs")
+check("a table row still can", cite(TABLE, 2)["text"] == "| Brave | $0 | Leo |")
+
+
+from database import supabase_client_v2 as sc
+
+
+class FakeQuery:
+    def __init__(self, rows):
+        self.rows, self.op, self.values, self.filters = rows, "select", None, []
+
+    def select(self, *a):
+        return self
+
+    def insert(self, values):
+        self.op, self.values = "insert", values
+        return self
+
+    def update(self, values):
+        self.op, self.values = "update", values
+        return self
+
+    def delete(self):
+        self.op = "delete"
+        return self
+
+    def eq(self, key, value):
+        self.filters.append((key, value))
+        return self
+
+    def limit(self, n):
+        return self
+
+    def execute(self):
+        if self.op == "insert":
+            self.rows.append(dict(self.values))
+            return NS(data=[self.values])
+        hits = [r for r in self.rows if all(str(r.get(k)) == str(v) for k, v in self.filters)]
+        if self.op == "update":
+            for r in hits:
+                r.update(self.values)
+        if self.op == "delete":
+            self.rows[:] = [r for r in self.rows if r not in hits]
+        return NS(data=[dict(r) for r in hits])
+
+
+class FakeClient:
+    def __init__(self):
+        self.rows = []
+
+    def table(self, name):
+        return FakeQuery(self.rows)
+
+
+real_db = sc.VettanDatabaseV2.__new__(sc.VettanDatabaseV2)
+real_db.client, real_db.is_connected = FakeClient(), True
+real_db.owns_session = lambda session_id, user_id: True
+first = real_db.claim_evidence_map(SESSION, A_ID, ALICE, "m", datetime.now(timezone.utc))
+real_db.client.rows[0]["started_at"] = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+first_token = real_db.client.rows[0]["started_at"]
+second = real_db.claim_evidence_map(SESSION, A_ID, ALICE, "m", datetime.now(timezone.utc) - em.STALE_AFTER)
+check("a stale build can be taken over", second is not None and second["attempts"] == 2, str(second))
+check("the slow first build's finish writes nothing",
+      not real_db.finish_evidence_map(SESSION, A_ID, ALICE, "ready", {"title": "old"}, None, first_token)
+      and real_db.client.rows[0]["status"] == "building")
+check("the newer build's finish is saved",
+      real_db.finish_evidence_map(SESSION, A_ID, ALICE, "failed", None, "model_error", second["token"])
+      and real_db.client.rows[0]["error"] == "model_error")
+real_db.client.rows[0]["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+third = real_db.claim_evidence_map(SESSION, A_ID, ALICE, "m", datetime.now(timezone.utc) - em.STALE_AFTER,
+                                   datetime.now(timezone.utc) - em.ATTEMPT_WINDOW)
+check("a claim 24 hours after the last try starts counting again", third["attempts"] == 1, str(third))
+before_third = {k: v for k, v in third["row"].items()}
+check("release puts the row back exactly as it was before the claim",
+      real_db.release_evidence_map(SESSION, A_ID, ALICE, third["token"], third["row"])
+      and all(real_db.client.rows[0][k] == v for k, v in before_third.items()), str(real_db.client.rows[0]))
+check("  ...and does nothing once another attempt holds the row",
+      not real_db.release_evidence_map(SESSION, A_ID, ALICE, third["token"], third["row"]))
+writer_db = sc.VettanDatabaseV2.__new__(sc.VettanDatabaseV2)
+writer_db.client, writer_db.is_connected = FakeClient(), True
+writer_db.owns_session = lambda session_id, user_id: True
+server = FakeClient()
+fresh = writer_db.claim_evidence_map(SESSION, F_ID, ALICE, "m", datetime.now(timezone.utc), writer=server)
+check("map rows are written with the server's client, not the user's",
+      len(server.rows) == 1 and writer_db.client.rows == [], f"{server.rows} {writer_db.client.rows}")
+check("releasing a brand-new row deletes it",
+      writer_db.release_evidence_map(SESSION, F_ID, ALICE, fresh["token"], None, writer=server) and server.rows == [])
+
+reset()
+model_mode["mode"] = "raise"
+codes = [post().status_code for _ in range(3)]
+r = post()
+check("3 charged failures, then 409 too_many_attempts",
+      codes == [502, 502, 502] and r.status_code == 409 and r.json()["detail"]["code"] == "too_many_attempts",
+      f"{codes} {r.status_code} {r.text[:120]}")
+check("  ...the 4th isn't charged or built", len(store.reserved) == 3 and calls["evidence_map"] == 3)
+check("  ...and says when to try again", "24 hours" in r.json()["detail"]["message"])
+db.maps[A_ID]["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+model_mode["mode"] = "ok"
+r = post()
+check("after 24 hours the map can be tried again", r.status_code == 200 and db.maps[A_ID]["attempts"] == 1,
+      f"{r.status_code} {db.maps[A_ID].get('attempts')}")
+
+reset()
+db.maps[A_ID] = {"status": "building", "attempts": 3,
+                 "started_at": (datetime.now(timezone.utc) - em.STALE_AFTER - timedelta(minutes=1)).isoformat()}
+r = post()
+check("a stale building row with 3 attempts is capped too",
+      r.status_code == 409 and r.json()["detail"]["code"] == "too_many_attempts", r.text[:120])
+
+reset()
+real_reserve = store.reserve
+
+
+async def deny(*a, **k):
+    return spend_guard.SpendDecision(False, "user", 0, 0)
+
+
+store.reserve = deny
+for _ in range(4):
+    post()
+check("not_charged attempts leave no row behind", A_ID not in db.maps, str(db.maps.get(A_ID)))
+earlier = (datetime.now(timezone.utc) - timedelta(hours=23)).isoformat()
+db.maps[A_ID] = {"status": "failed", "error": "pages_partial", "attempts": 2, "started_at": earlier}
+post()
+check("  ...and don't move the 24-hour window or wipe the last error",
+      db.maps[A_ID] == {"status": "failed", "error": "pages_partial", "attempts": 2, "started_at": earlier},
+      str(db.maps[A_ID]))
+store.reserve = real_reserve
+db.maps.clear()
+r = post()
+check("  ...so the map still builds afterwards", r.status_code == 200, r.text[:120])
+
+reset()
+real_build = em.build_with_timeout
+
+
+async def cancelled(*a, **k):
+    raise asyncio.CancelledError()
+
+
+em.build_with_timeout = cancelled
+for _ in range(4):
+    post()
+em.build_with_timeout = real_build
+check("cancelled attempts don't count and leave no row behind", A_ID not in db.maps, str(db.maps.get(A_ID)))
+check("  ...and are refunded", len(store.refunded) == 4)
+
+
+def slot_counts():
+    return (dict(main._map_slots._held), main._map_slots._total_held,
+            dict(main._research_slots._held), main._research_slots._total_held)
+
+
+reset()
+before = slot_counts()
+asyncio.run(main._map_slots.try_acquire(ALICE))
+r = post()
+check("a second map for the same user: 429 with the map message",
+      r.status_code == 429 and r.json()["detail"] == main._MAP_BUSY, r.text[:120])
+main._map_slots.release(ALICE)
+check("  ...and the slot counts are back where they were", slot_counts() == before, f"{before} {slot_counts()}")
+
+reset()
+for k in ("u1", "u2", "u3"):
+    asyncio.run(main._map_slots.try_acquire(k))
+r = post()
+check("3 maps running fill the map slots: the 4th is refused", r.status_code == 429, r.text[:120])
+check("  ...research slots are untouched by the refusal", slot_counts()[2:] == before[2:])
+held = [asyncio.run(main._research_slots.try_acquire(f"map:{k}")) for k in ("u1", "u2", "u3")]
+questions = [asyncio.run(main._research_slots.try_acquire(f"q{i}")) for i in range(5)]
+check("with 3 maps holding research slots, questions still get 5", all(held) and all(questions), f"{held} {questions}")
+for k in ("u1", "u2", "u3"):
+    main._map_slots.release(k)
+    main._research_slots.release(f"map:{k}")
+for i in range(5):
+    main._research_slots.release(f"q{i}")
+check("  ...and everything is released", slot_counts() == before, f"{before} {slot_counts()}")
+
+reset()
+for _ in range(main._research_slots.per_key):
+    asyncio.run(main._research_slots.try_acquire(f"map:{ALICE}"))
+held_research = slot_counts()[2:]
+r = post()
+check("when the research slot is refused the map slot is released straight away",
+      r.status_code == 429 and slot_counts()[:2] == before[:2] and slot_counts()[2:] == held_research,
+      f"{r.status_code} {before} {slot_counts()}")
+check("  ...and the message is the general busy one, not the map one", r.json()["detail"] == main._TOO_MANY_IN_FLIGHT)
+for _ in range(main._research_slots.per_key):
+    main._research_slots.release(f"map:{ALICE}")
+check("  ...and nothing leaks", slot_counts() == before, f"{before} {slot_counts()}")
+
+reset()
+seen_keys = {}
+
+
+async def watch_slots(*a, **k):
+    seen_keys["map"] = dict(main._map_slots._held)
+    seen_keys["research"] = dict(main._research_slots._held)
+    return await real_build(*a, **k)
+
+
+em.build_with_timeout = watch_slots
+r = post()
+em.build_with_timeout = real_build
+check("a building map holds one map slot and one research slot under map:",
+      seen_keys.get("map") == {ALICE: 1} and seen_keys.get("research") == {f"map:{ALICE}": 1}, str(seen_keys))
+check("  ...released when it finishes", slot_counts() == before)
+check("the POST response has no removed_steps", r.status_code == 200 and "removed_steps" not in r.json()["map"])
+check("the GET response has no removed_steps", "removed_steps" not in get().json()["map"])
+check("  ...but the saved row keeps them", "removed_steps" in db.maps[A_ID]["map"])
+
+reset()
+real_finish = db.finish_evidence_map
+
+
+def finish_saved_but_false(*a, **k):
+    real_finish(*a, **k)
+    return False
+
+
+db.finish_evidence_map = finish_saved_but_false
+r = post()
+check("a save that worked but reported failure returns the saved map with no refund",
+      r.status_code == 200 and r.json()["status"] == "ready" and store.refunded == [], r.text[:120])
+
+reset()
+other = {"title": "Other attempt", "steps": [], "removed_steps": []}
+
+
+def finish_lost_to_other(*a, **k):
+    db.maps[A_ID].update(status="ready", map=other, started_at="2026-01-01T00:00:00+00:00")
+    return False
+
+
+db.finish_evidence_map = finish_lost_to_other
+r = post()
+check("a save beaten by another attempt returns the stored map and refunds this one",
+      r.status_code == 200 and r.json()["map"]["title"] == "Other attempt" and len(store.refunded) == 1, r.text[:120])
+
+reset()
+db.finish_evidence_map = lambda *a, **k: False if a[3] == "ready" else real_finish(*a, **k)
+r = post()
+check("a save that failed outright refunds and still returns the built map",
+      r.status_code == 200 and r.json()["map"]["title"] == "How RAG works" and len(store.refunded) == 1, r.text[:120])
+db.finish_evidence_map = real_finish
+
+reset()
+extract_mode["mode"] = "partial"
+saved_steps = GOOD_MAP["steps"]
+GOOD_MAP["steps"] = [{**st, "citations": [c("S1", 99)]} for st in saved_steps]
+db.maps[A_ID] = {"status": "failed", "error": "pages_unavailable", "attempts": 1,
+                 "started_at": datetime.now(timezone.utc).isoformat()}
+r = post()
+check("too few steps with an unread page is a temporary failure, refunded, even after a total outage",
+      r.status_code == 502 and db.maps[A_ID]["error"] == "pages_partial" and len(store.refunded) == 1, r.text[:120])
+r = post()
+check("  ...one retry, then too few steps is a no-map result even with a page still unread",
+      r.status_code == 200 and r.json()["status"] == "no_map" and db.maps[A_ID]["status"] == "no_map", r.text[:120])
+db.maps.clear()
+post()
+failed_view = get().json()
+model_mode["mode"] = "raise"
+r_between = post()
+model_mode["mode"] = "ok"
+r = post()
+check("  ...a different failure in between doesn't give a second retry",
+      r_between.status_code == 502 and r.status_code == 200 and r.json()["status"] == "no_map", r.text[:120])
+check("  ...and a failed row never shows the retry marker as a map",
+      failed_view["status"] == "failed" and failed_view["map"] is None, str(failed_view))
+GOOD_MAP["steps"] = saved_steps
+extract_mode["mode"] = "ok"
+
+
+print("\n[10] Review round 2: rule edge cases, narrowing, server writes and slot cancellation")
+
+for label, text in (
+        ("The injection reduced pain", "Pain fell in patients who received the injection."),
+        ("Pain fell in patients given the injection", "Pain fell in patients who received the injection."),
+        ("Rates rose in children under 5", "Rates rose in children under five."),
+        ("Smoking raises lung cancer risk", "It is certain that smoking raises lung cancer risk."),
+        ("Apple released the M1 chip", "Some time ago, Apple released the M1 chip."),
+        ("Statins cut risk in heart failure patients", "Statins cut risk in patients with heart failure."),
+        ("The drug lowers risk in patients without diabetes", "The drug lowers risk in patients without diabetes."),
+        ("Lung function improves in former smokers", "Lung function improves in adults who were former smokers."),
+        ("Aspirin does not increase bleeding in patients with diabetes",
+         "Aspirin did not increase bleeding in patients with diabetes."),
+        ("The drug lowered risk in patients with no diabetes", "The drug lowered risk in patients with no diabetes."),
+        ("X lowers risk in adults with high blood pressure", "X lowers risk in adults with high blood pressure.")):
+    status, reason, _ = judged(label, quote_of(text))
+    check(f"a true claim stays Supported: {label}", status == "supported", f"{status} {reason}")
+for label, text, named in (
+        ("The drug lowers risk in patients with diabetes", "The drug lowers risk in patients without diabetes.",
+         "without diabetes"),
+        ("Lung function improves in smokers", "Lung function improves in adults who were former smokers.",
+         "former smokers"),
+        ("Statins cut heart attack risk", "Statins cut heart attack risk in patients with heart failure.",
+         "heart failure"),
+        ("Weight fell in adults who were obese", "Weight fell in adults who were not obese.", "not obese"),
+        ("The drug lowered risk in patients with diabetes", "The drug lowered risk in patients with no diabetes.",
+         "no diabetes"),
+        ("X lowers risk in adults with high blood sugar", "X lowers risk in adults with high blood pressure.",
+         "high blood pressure")):
+    status, reason, _ = judged(label, quote_of(text))
+    check(f"a dropped restriction is Partial: {label}", status == "partial" and named in reason, f"{status} {reason}")
+
+LONG = ("Retrieval systems index documents into chunks. Each chunk is embedded as a vector. "
+        "The weather was mild that week. A query is embedded the same way at question time. "
+        "The nearest chunks by cosine similarity are returned to the generator. "
+        "The office moved buildings in May. Lunch was served at noon.")
+lq = em.resolve_citation(c("S1", 1, 7), {"S1": LONG}, {"S1": em.split_units(LONG)},
+                         "The nearest chunks by cosine similarity go to the generator")
+check("a citation longer than 3 sentences is narrowed to the best-matching sentences",
+      lq is not None and lq.get("narrowed") and "cosine similarity" in lq["text"] and "weather" not in lq["text"]
+      and lq["sentences"][1] - lq["sentences"][0] < em.MAX_CITED_UNITS, str(lq))
+check("  ...the narrowed quote is still word for word from the page", lq is not None and lq["text"] in LONG)
+check("  ...without a claim to match, a long citation is still refused",
+      em.resolve_citation(c("S1", 1, 7), {"S1": LONG}, {"S1": em.split_units(LONG)}) is None)
+check("  ...and so is one where nothing shares two words with the claim",
+      em.resolve_citation(c("S1", 1, 7), {"S1": LONG}, {"S1": em.split_units(LONG)}, "Stock prices fell sharply") is None)
+narrowed_draft = em.resolve({"title": "t", "group_order": "unordered", "groups": [{"id": "g", "title": "G"}],
+                             "steps": [{"id": "n", "group_id": "g", "label": "Each chunk is embedded as a vector",
+                                        "status": "supported", "citations": [c("S1", 1, 7)]}],
+                             "things_to_know": []}, [{"id": "S1", "text": LONG}],
+                            {"S1": em.split_units(LONG)})
+check("  ...a step with only a long citation keeps it, and the count says so",
+      narrowed_draft["steps"] and narrowed_draft["tally"]["citations_narrowed"] == 1, str(narrowed_draft["tally"]))
+
+reset()
+r = post()
+check("every map write in a build goes through the server's client",
+      r.status_code == 200 and db.writers and all(w is ADMIN for w in db.writers), str(db.writers))
+reset()
+main.get_admin_client = lambda: None
+r = post()
+main.get_admin_client = lambda: ADMIN
+check("without the server's client the map isn't built or charged",
+      r.status_code == 503 and store.reserved == [] and calls["evidence_map"] == 0, r.text[:120])
+
+reset()
+before = slot_counts()
+real_try = main._research_slots.try_acquire
+
+
+async def cancelled_acquire(*a, **k):
+    raise asyncio.CancelledError()
+
+
+main._research_slots.try_acquire = cancelled_acquire
+try:
+    post()
+except BaseException:
+    pass
+main._research_slots.try_acquire = real_try
+check("a request cancelled while taking its research slot gives back its map slot", slot_counts() == before,
+      f"{before} {slot_counts()}")
 
 
 print("\n[8] The answer is unchanged")

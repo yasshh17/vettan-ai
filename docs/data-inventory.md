@@ -146,9 +146,11 @@ read is refused.
 ## Evidence map tables
 
 These hold chat content, not analytics, and the access rule above doesn't apply.
-RLS is on and works like `messages`: a signed-in person can read and write only the
-rows whose chat they own. The backend uses their token, not the service role.
-Nothing is written while `EVIDENCE_MAP_ENABLED` is off.
+RLS is on. A signed-in person can read only the rows whose chat they own. They can
+also write `message_sources` rows for their own chats, and the backend saves those with
+their token. `evidence_maps` is read-only for them (0015), so nobody can reset a map's
+attempt count. The backend checks ownership with their token, then writes map rows with
+the service role. Nothing is written while `EVIDENCE_MAP_ENABLED` is off.
 
 ### `message_sources`
 

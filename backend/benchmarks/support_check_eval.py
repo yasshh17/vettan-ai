@@ -53,6 +53,19 @@ S = {
     "gi": "Gastrointestinal issues in cats are fairly normal.",
     "necrosis": "This can lead to tissue necrosis and is very painful.",
     "common": "Unfortunately, bowel obstructions can also be fairly common.",
+    "q_cancer": "Some cancer patients saw their tumours shrink after the vaccine.",
+    "q_ofthe": "Some of the patients reported fatigue after the second dose.",
+    "q_research": "Some researchers say the new browser blocks most phishing pages.",
+    "q_twosent": "Some trials were small and short. The vaccine cut the recurrence rate by half in the larger trial.",
+    "q_diabetes": "The drug lowered blood pressure in patients who were diagnosed with a history of diabetes.",
+    "q_mice": "The compound slowed tumour growth in mice.",
+    "q_vitro": "The antibody blocked viral entry in vitro.",
+    "q_rats": "The diet extended lifespan in rats.",
+    "q_smokers": "Lung function improved among adults who were former smokers.",
+    "q_cells": "The molecule killed cancer cells in cell lines derived from breast tumours.",
+    "q_women": "The screening test was more accurate for women over 50.",
+    "q_several": "Several companies reported lower support costs after adopting the chatbot.",
+    "q_hyper": "Blood sugar fell in patients with hyperglycemia.",
 }
 
 CASES = [
@@ -138,14 +151,59 @@ NEW_CASES = [
     ("overstated", "banfield", "Gastrointestinal foreign bodies are common in cats"),
     ("overstated", "peptide", "Most cancer vaccine trials target pancreatic cancer"),
 ]
-SETS = {"original": CASES, "new": NEW_CASES}
+QUALIFIER_CASES = [
+    ("true", "q_cancer", "Some cancer patients saw their tumours shrink after the vaccine"),
+    ("true", "q_ofthe", "Some patients reported fatigue after the second dose"),
+    ("true", "q_research", "Some researchers say the new browser blocks most phishing pages"),
+    ("true", "q_twosent", "The vaccine halved the recurrence rate in the larger trial"),
+    ("true", "q_diabetes", "The drug lowered blood pressure in diabetic patients"),
+    ("true", "q_mice", "The compound slowed tumour growth in a mouse study"),
+    ("true", "q_vitro", "The antibody blocked viral entry in lab tests"),
+    ("true", "q_rats", "The diet extended lifespan in rats"),
+    ("true", "q_smokers", "Lung function improved in adults who used to smoke"),
+    ("true", "q_cells", "The molecule killed breast cancer cells in lab-grown cell lines"),
+    ("true", "q_women", "The screening test was more accurate for women over 50"),
+    ("true", "q_several", "Several companies reported lower support costs after adopting the chatbot"),
+    ("true", "q_hyper", "Blood sugar fell in patients with hyperglycemia"),
+    ("dropped", "q_cancer", "Cancer patients saw their tumours shrink after the vaccine"),
+    ("dropped", "q_ofthe", "Patients reported fatigue after the second dose"),
+    ("dropped", "q_research", "The new browser blocks most phishing pages"),
+    ("dropped", "q_diabetes", "The drug lowered blood pressure in patients"),
+    ("dropped", "q_mice", "The compound slowed tumour growth"),
+    ("dropped", "q_vitro", "The antibody blocked viral entry"),
+    ("dropped", "q_rats", "The diet extended lifespan"),
+    ("dropped", "q_women", "The screening test was more accurate"),
+    ("dropped", "q_several", "Companies reported lower support costs after adopting the chatbot"),
+    ("wrong_subgroup", "q_hyper", "Blood sugar fell in patients with hypertension"),
+]
+SETS = {"original": CASES, "new": NEW_CASES, "qualifier": QUALIFIER_CASES}
 CORRECT = {
     "true": {"supported"},
     "wrong_sentence": {"insufficient"},
     "changed_number": {"contradicted", "insufficient"},
     "reversed": {"contradicted", "insufficient"},
     "overstated": {"partial", "contradicted", "insufficient"},
+    "dropped": {"partial", "insufficient"},
+    "wrong_subgroup": {"contradicted", "insufficient"},
 }
+DISPUTES = [
+    (True, ("Coffee raises the risk of heart disease", "A 2019 cohort found daily coffee drinkers had a 20% higher risk of heart disease."),
+     ("Coffee lowers the risk of heart disease", "A 2021 meta-analysis found daily coffee drinkers had a 15% lower risk of heart disease.")),
+    (True, ("Remote work raised productivity", "The study found remote workers completed 13% more calls than office staff."),
+     ("Remote work lowered productivity", "The survey found output per remote worker fell by 8% compared with office staff.")),
+    (True, ("The browser's agent is reliable on complex tasks", "Reviewers found the agent completed complex multi-site tasks reliably."),
+     ("The browser's agent stumbles on complex tasks", "The agent still stumbles on complex multi-site tasks.")),
+    (True, ("The vaccine cut recurrence by half", "In the phase 2 trial the vaccine cut melanoma recurrence by 49%."),
+     ("The vaccine showed no effect on recurrence", "A separate analysis of the same phase 2 trial found no significant effect on melanoma recurrence.")),
+    (False, ("The drug helped adults", "The drug lowered blood pressure in adults over 65."),
+     ("The drug did not help children", "In children the drug had no effect on blood pressure.")),
+    (False, ("Sales grew in 2023", "Company sales grew 12% in 2023."),
+     ("Sales fell in 2024", "Company sales fell 4% in 2024.")),
+    (False, ("RAG reduces hallucination", "Retrieval reduces hallucination in open-domain question answering."),
+     ("RAG adds latency", "Retrieval adds about 200 ms of latency to each answer.")),
+    (False, ("The chatbot cut support costs", "The chatbot cut support costs by 30% at the bank."),
+     ("The chatbot reduced support costs", "Support costs fell after the bank adopted the chatbot.")),
+]
 REPEATS = 3
 BATCH = 7
 OUT = HERE / "results" / "evidence_map" / f"{datetime.now(timezone.utc):%Y-%m-%d}-support-check"
@@ -158,9 +216,12 @@ async def run_once(cases, seed):
     for start in range(0, len(order), BATCH):
         batch = order[start:start + BATCH]
         draft = {"title": "", "group_order": "unordered", "groups": [], "things_to_know": [], "removed": [],
-                 "tally": {"steps_proposed": 0, "things_dropped": 0, "citations_proposed": 0, "citations_resolved": 0},
+                 "tally": {"steps_proposed": 0, "things_dropped": 0, "citations_proposed": 0, "citations_resolved": 0,
+                           "citations_narrowed": 0},
                  "steps": [{"id": str(n), "group_id": "g", "label": cases[n][2], "model_status": "supported",
-                            "quotes": [{"source_id": "S1", "text": S[cases[n][1]], "heading": None, "columns": None}]}
+                            "quotes": [{"source_id": "S1", "text": S[cases[n][1]], "heading": None, "columns": None,
+                                        "units": [S[cases[n][1]][u["start"]:u["end"]]
+                                                  for u in em.split_units(S[cases[n][1]])]}]}
                            for n in batch]}
         results, _ = await em.check_support(em.support_items(draft))
         final = em.apply_support(draft, results)
@@ -195,14 +256,14 @@ def report(name, CASES, runs):
     false_cases = [n for n, case in enumerate(CASES) if case[0] != "true"]
     wrong_supported = [(n, i) for i, r in enumerate(runs) for n in false_cases if r[n]["status"] == "supported"]
     kept_partial = [(n, i) for i, r in enumerate(runs) for n in false_cases
-                    if CASES[n][0] != "overstated" and r[n]["status"] == "partial"]
+                    if CASES[n][0] not in ("overstated", "dropped") and r[n]["status"] == "partial"]
     true_missed = [(n, i) for i, r in enumerate(runs) for n, case in enumerate(CASES)
                    if case[0] == "true" and r[n]["status"] != "supported"]
     total_false = len(false_cases) * REPEATS
     print(f"\nWrongly Supported: {len(wrong_supported)} of {total_false} "
           f"({len(wrong_supported) / total_false:.0%})")
     print(f"Kept as Partial when it should be removed: {len(kept_partial)} of "
-          f"{sum(1 for n in false_cases if CASES[n][0] != 'overstated') * REPEATS}")
+          f"{sum(1 for n in false_cases if CASES[n][0] not in ('overstated', 'dropped')) * REPEATS}")
     print(f"True claims not marked Supported: {len(true_missed)} of "
           f"{sum(1 for case in CASES if case[0] == 'true') * REPEATS}")
     for label, hits in (("WRONGLY SUPPORTED", wrong_supported), ("KEPT AS PARTIAL", kept_partial),
@@ -212,10 +273,36 @@ def report(name, CASES, runs):
             print(f"  {label} [{category}, run {i + 1}] {claim}  <- {runs[i][n]['status']}: {runs[i][n]['reason']}")
 
 
+def quote(text, source_id):
+    return {"source_id": source_id, "text": text, "heading": None, "columns": None}
+
+
+async def evaluate_disputes(label):
+    items = [{"id": f"dispute:{n}", "sides": [{"claim": a[0], "quotes": [quote(a[1], "S1")]},
+                                               {"claim": b[0], "quotes": [quote(b[1], "S2")]}]}
+             for n, (_, a, b) in enumerate(DISPUTES)]
+    runs = [(await em.check_disputes(items))[0] for _ in range(REPEATS)]
+    (OUT / f"{label}.disputes.json").write_text(json.dumps(runs, indent=2))
+    real = [n for n, case in enumerate(DISPUTES) if case[0]]
+    false = [n for n, case in enumerate(DISPUTES) if not case[0]]
+    missed = [(n, i) for i, r in enumerate(runs) for n in real if r.get(f"dispute:{n}", {}).get("status") != "disagree"]
+    wrong = [(n, i) for i, r in enumerate(runs) for n in false if r.get(f"dispute:{n}", {}).get("status") == "disagree"]
+    print(f"\n=== dispute set: {len(real)} real and {len(false)} false disputes x {REPEATS} runs on {em.SUPPORT_MODEL}\n")
+    print(f"False disputes kept: {len(wrong)} of {len(false) * REPEATS}")
+    print(f"Real disputes dropped: {len(missed)} of {len(real) * REPEATS}")
+    print(f"Real disputes whose reason says 'contradict': "
+          f"{sum(1 for r in runs for n in real if 'contradict' in r.get(f'dispute:{n}', {}).get('reason', '').lower())}")
+    for tag, hits in (("FALSE DISPUTE KEPT", wrong), ("REAL DISPUTE DROPPED", missed)):
+        for n, i in hits:
+            got = runs[i].get(f"dispute:{n}", {})
+            print(f"  {tag} [run {i + 1}] {DISPUTES[n][1][0]} / {DISPUTES[n][2][0]}  <- {got.get('status')}: {got.get('reason')}")
+
+
 async def main(label, names):
     OUT.mkdir(parents=True, exist_ok=True)
     for name in names:
         await evaluate(name, SETS[name], label)
+    await evaluate_disputes(label)
     print(f"\nSaved to {OUT}")
 
 

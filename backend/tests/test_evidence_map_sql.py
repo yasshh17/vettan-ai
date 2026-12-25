@@ -97,9 +97,8 @@ try:
         for table in ("message_sources", "evidence_maps"):
             rows = conn.execute(f"select session_id::text from public.{table}").fetchall()
             check(f"{table}: Alice sees only her row", rows == [(a_session,)], rows)
-        updated = conn.execute("update public.evidence_maps set status = 'failed' where message_id = %s",
-                               (b_message,)).rowcount
-        check("Alice can't update Bob's map", updated == 0)
+        check("Alice can't update Bob's map", fails(conn,
+              "update public.evidence_maps set status = 'failed' where message_id = %s", (b_message,)))
         deleted = conn.execute("delete from public.message_sources where message_id = %s", (b_message,)).rowcount
         check("Alice can't delete Bob's sources", deleted == 0)
         check("Alice can't add sources to Bob's message", fails(conn,
@@ -117,12 +116,30 @@ try:
         check("Alice can add sources to her own message", not fails(conn,
               """insert into public.message_sources (message_id, session_id, position, url)
                  values (%s, %s, 1, 'https://example.org/2')""", (a_message, a_session)))
-        check("Alice can update her own map", conn.execute(
-              "update public.evidence_maps set status = 'failed' where message_id = %s", (a_message,)).rowcount == 1)
-        check("a map can be saved as no_map", conn.execute(
+        check("Alice can't reset her own map's attempts", fails(conn,
+              "update public.evidence_maps set attempts = 0 where message_id = %s", (a_message,)))
+        check("Alice can't delete her own map", fails(conn,
+              "delete from public.evidence_maps where message_id = %s", (a_message,)))
+        a_unmapped = str(uuid.uuid4())
+        db.execute("""insert into public.messages (id, session_id, role, content)
+                      values (%s, %s, 'assistant', 'answer')""", (a_unmapped, a_session))
+        check("Alice can't create a map row for her own message", fails(conn,
+              """insert into public.evidence_maps (message_id, session_id, status)
+                 values (%s, %s, 'building')""", (a_unmapped, a_session)))
+    check("Alice's map is untouched", count("evidence_maps", "message_id = %s and status = 'ready'", (a_message,)) == 1)
+    with psycopg.connect(DSN, autocommit=True) as server:
+        server.execute("set role service_role")
+        check("the server can save a map as no_map", server.execute(
               "update public.evidence_maps set status = 'no_map' where message_id = %s", (a_message,)).rowcount == 1)
-        check("an unknown status is refused", fails(conn,
+        check("an unknown status is refused", fails(server,
               "update public.evidence_maps set status = 'done' where message_id = %s", (a_message,)))
+        check("the server can create a map row", server.execute(
+              """insert into public.evidence_maps (message_id, session_id, status)
+                 values (%s, %s, 'building')""", (a_unmapped, a_session)).rowcount == 1)
+        check("the server can delete a map row", server.execute(
+              "delete from public.evidence_maps where message_id = %s", (a_unmapped,)).rowcount == 1)
+    with as_user(alice) as conn:
+        check("Alice can still read her maps", fails(conn, "select 1 from public.evidence_maps") is False)
     check("Bob's rows are untouched", count("evidence_maps", "message_id = %s and status = 'ready'", (b_message,)) == 1
           and count("message_sources", "message_id = %s", (b_message,)) == 1)
 
@@ -155,6 +172,13 @@ try:
 
     print("\n[3] The migration can run twice")
     check("0014 is idempotent", not fails(db, (MIGRATIONS / "0014_evidence_map.sql").read_text()))
+    check("0015 is idempotent", not fails(db, (MIGRATIONS / "0015_evidence_map_server_writes.sql").read_text())
+          and not fails(db, (MIGRATIONS / "0015_evidence_map_server_writes.sql").read_text()))
+    e_session, e_message = seed(new_user())
+    with as_user(db.execute("select user_id::text from public.research_sessions where id = %s",
+                            (e_session,)).fetchone()[0]) as conn:
+        check("after 0014 and 0015 run again, users still can't write maps", fails(conn,
+              "update public.evidence_maps set attempts = 0 where message_id = %s", (e_message,)))
     db.close()
 finally:
     with psycopg.connect(URL, autocommit=True) as admin:
