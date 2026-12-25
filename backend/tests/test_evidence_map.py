@@ -858,6 +858,11 @@ check("the session still saves when the source save fails", saves == ["session"]
 check("pipeline exposes the 400-word excerpt the model saw",
       rp._answer_sources([{"url": "u", "title": "t", "content": " ".join(["w"] * 500)}])[0]["excerpt"]
       == " ".join(["w"] * 400) + "...")
+policy = open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                           "frontend", "src", "content", "legal", "privacy.ts")).read()
+check("privacy policy states the 400-word excerpt cap", "up to about 400 words" in policy)
+check("privacy policy states the page cap the map reads",
+      f"up to about {em.MAX_WORDS_PER_SOURCE:,} words" in policy, str(em.MAX_WORDS_PER_SOURCE))
 check("pipeline context text unchanged",
       rp._format_search_context([{"title": "t", "url": "u", "content": "hello"}]).count("hello") == 1)
 
