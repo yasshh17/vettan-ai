@@ -9,7 +9,7 @@ Vettan is a free, non-commercial demonstration project run by one person. We kee
 ## Key points
 
 - We collect your **name and email address**, the **questions you ask**, the **answers you receive**, and limited **technical and usage data**.
-- To answer a question, we send it to **OpenAI** (AI models) and send search terms derived from it to **Tavily** (web search). OpenAI doesn't train on data sent through its API and keeps it for up to 30 days for abuse monitoring. Tavily handles search terms under its own privacy policy.
+- To answer a question, we send it to **OpenAI** (AI models) and send search terms derived from it to **Tavily** (web search). If you ask for an **evidence map**, Tavily also fetches the answer's source pages and OpenAI checks the answer against them. OpenAI doesn't train on data sent through its API and keeps it for up to 30 days for abuse monitoring. Tavily handles search terms and page addresses under its own privacy policy.
 - **Only if you allow it**, we record which features you use, such as opening a chat or downloading audio, linked to a coded ID. **Never your questions or answers.** You can turn this off anytime in **Settings**.
 - We **don't sell** your information, **don't show ads**, **don't use analytics or advertising cookies**, and **don't train AI models** on your content.
 - You can **delete any conversation, or your whole account, yourself** from the app. Deleting your account erases your conversations immediately.
@@ -17,7 +17,7 @@ Vettan is a free, non-commercial demonstration project run by one person. We kee
 
 ## 1. Scope
 
-This policy applies to the Vettan website and app, including the landing page, sign-up and sign-in, the research assistant, conversation history, and text-to-speech.
+This policy applies to the Vettan website and app, including the landing page, sign-up and sign-in, the research assistant, evidence maps, conversation history, and text-to-speech.
 
 It does not cover the third-party websites that answers cite or link to. Those sites have their own privacy policies.
 
@@ -32,8 +32,9 @@ It does not cover the third-party websites that answers cite or link to. Those s
 
 ### Information created when you use the Service
 
-- **Answers.** The reports and answers generated for you, with the sources cited (titles and website addresses).
-- **Daily usage records.** For each day you use the Service: how many research questions, follow-ups, and audio characters you used, and an estimate of the cost. We use these only to enforce daily limits, not for analytics.
+- **Answers.** The reports and answers generated for you, with the sources cited (titles and website addresses) and the excerpts from those pages that the answer was written from, up to about 400 words from each.
+- **Evidence maps.** If you ask for an evidence map of an answer: the steps of the answer, the source sentences quoted for each step, how well the sources support each step, and which AI model built it. If a map can't be built, we keep a short code saying why, never any text, so you can try again.
+- **Daily usage records.** For each day you use the Service: how many research questions (each evidence map counts as one), follow-ups, and audio characters you used, and an estimate of the cost. We use these only to enforce daily limits, not for analytics.
 - **Answer ratings.** If you give an answer a thumbs up or down, we store the rating with your account, the conversation and answer it belongs to, and whether it was a follow-up. Never any text.
 - **Service performance records.** For each question and follow-up, and each one our limits or screening turned away: how long each step took, how many searches and sources were used, whether it worked or where it failed, and an estimated cost. They never include your question, the answer, the sources, or your email address. They aren't linked to you unless you've allowed product analytics, in which case they carry the coded ID described below.
 - **Product usage data, only if you allow it.** Which features you use: the pages you open in Vettan, signing in and out, asking a question (and whether you typed it, picked a suggestion or spoke it), opening, renaming, favoriting or deleting a conversation, opening the sources or a source, creating or downloading audio, and searching your history. Each record holds the action, a few fixed details such as a count, and the time. Never your questions, answers, conversation titles, what you searched for, or source addresses.
@@ -56,7 +57,7 @@ We do not collect payment information, precise location, contacts, or informatio
 
 We use personal information to:
 
-- **Provide the Service.** Create and secure your account, answer your questions, keep your conversation history so you can return to it and ask follow-ups, and generate audio.
+- **Provide the Service.** Create and secure your account, answer your questions, build the evidence maps you ask for, keep your conversation history so you can return to it and ask follow-ups, and generate audio.
 - **Reuse your own earlier answers.** If you ask a question you've asked before, we may show your saved answer instead of researching it again. Saved answers are only ever reused for the account that created them.
 - **Enforce limits and prevent abuse.** Apply rate limits and daily usage limits, detect automated or abusive use, and keep costs under control.
 - **Keep the Service safe.** Screen questions, answers, and audio text for violations of our [Usage Policy](/usage-policy).
@@ -68,14 +69,14 @@ We use personal information to:
 **What we don't do:**
 
 - We **don't sell or rent** personal information, and we don't "share" it for cross-context behavioral advertising.
-- We **don't use your content to train AI models**, and OpenAI doesn't use API data for training. Tavily receives only search terms, never your account details, and may use them to improve its search service under its own privacy policy.
+- We **don't use your content to train AI models**, and OpenAI doesn't use API data for training. Tavily receives only search terms and the addresses of source pages, never your account details, and may use them to improve its search service under its own privacy policy.
 - We **don't use your information for advertising** or build advertising profiles.
 
 ### Legal bases (for users in the EEA, UK, and similar jurisdictions)
 
 | Purpose | Legal basis |
 |---|---|
-| Providing your account, answers, history, and audio | Performance of our contract with you (the [Terms](/terms)) |
+| Providing your account, answers, evidence maps, history, and audio | Performance of our contract with you (the [Terms](/terms)) |
 | Rate limits, usage limits, abuse prevention, content screening, security, and debugging | Our legitimate interests in keeping the Service safe, available, and affordable to run |
 | Service performance records | Our legitimate interests in keeping the Service reliable and its costs under control |
 | Product usage data linked to your coded ID | Your consent, which you can withdraw at any time in Settings |
@@ -88,10 +89,10 @@ We use personal information to:
 
 Answering a question requires sending some of your content to third-party providers. Here is exactly what is sent:
 
-- **OpenAI** receives your question; for follow-ups, recent messages from the same conversation; and excerpts from the web pages selected as sources. It uses them to plan searches and write the answer. OpenAI also receives your questions, generated answers, and audio text for **automated content screening**, and the text you ask to hear for **text-to-speech**.
-- **Tavily** receives the **search terms** we generate from your question (or, if that step fails, the question itself) and returns web search results. It does not receive your email address or account details.
+- **OpenAI** receives your question; for follow-ups, recent messages from the same conversation; and excerpts from the web pages selected as sources. It uses them to plan searches and write the answer. If you ask for an **evidence map**, OpenAI also receives your question, the answer, and the text of the cited pages (up to about 8,000 words from each), and uses them to build the map and check each step against its sources. OpenAI also receives your questions, generated answers, evidence maps, and audio text for **automated content screening**, and the text you ask to hear for **text-to-speech**.
+- **Tavily** receives the **search terms** we generate from your question (or, if that step fails, the question itself) and returns web search results. If you ask for an evidence map, Tavily also receives the **web addresses of the answer's sources** and returns the text of those pages. It does not receive your question, your email address, or account details.
 
-Under OpenAI's API data policy, data sent through the API **is not used to train OpenAI's models**, and OpenAI may keep it for **up to 30 days** to monitor for abuse, unless the law requires longer. Tavily processes search terms under [its privacy policy](https://tavily.com/privacy) and may use them to improve its search service. Tavily never receives your email address or account details, so it can't link search terms to your Vettan account. Even so, avoid putting personal information in your questions. We do not send your email address or name to OpenAI or Tavily.
+Under OpenAI's API data policy, data sent through the API **is not used to train OpenAI's models**, and OpenAI may keep it for **up to 30 days** to monitor for abuse, unless the law requires longer. Tavily processes search terms and page addresses under [its privacy policy](https://tavily.com/privacy) and may use them to improve its search service. Tavily never receives your email address or account details, so it can't link them to your Vettan account. Even so, avoid putting personal information in your questions. We do not send your email address or name to OpenAI or Tavily.
 
 ## 5. Service providers
 
@@ -99,11 +100,11 @@ We use the following providers to run the Service. They process personal informa
 
 | Provider | What it does for us | Information involved | Location |
 |---|---|---|---|
-| [Supabase](https://supabase.com/privacy) | Database, user accounts, authentication emails | Name, email, conversations, usage records, answer ratings, analytics records, authentication events | United States or another region selected for our account |
+| [Supabase](https://supabase.com/privacy) | Database, user accounts, authentication emails | Name, email, conversations, saved source excerpts, evidence maps, usage records, answer ratings, analytics records, authentication events | United States or another region selected for our account |
 | [Render](https://render.com/privacy) | Hosts the backend that runs research | Requests, log data | United States or another region selected for our account |
 | [Vercel](https://vercel.com/legal/privacy-policy) | Hosts the website | Requests, log data | Global edge network |
-| [OpenAI](https://openai.com/policies/privacy-policy) | AI models, content screening, text-to-speech | Questions, conversation context, source excerpts, answers, audio text | United States |
-| [Tavily](https://tavily.com/privacy) | Web search | Search terms derived from your questions | United States |
+| [OpenAI](https://openai.com/policies/privacy-policy) | AI models, content screening, text-to-speech | Questions, conversation context, source excerpts and page text, answers, evidence maps, audio text | United States |
+| [Tavily](https://tavily.com/privacy) | Web search | Search terms derived from your questions, and the addresses of source pages for evidence maps | United States |
 | [Sentry](https://sentry.io/privacy/) | Error and performance monitoring | Error reports and timing data: error type and code location, page or server address, browser and device type, hashed account ID. Never questions, answers, emails, IP addresses or cookies | United States |
 
 ## 6. When we share information
@@ -121,7 +122,7 @@ We share personal information only:
 | Information | How long we keep it |
 |---|---|
 | Account information | Until you delete your account |
-| Conversations and answers | Until you delete the conversation or your account. Deletion removes them from our database immediately |
+| Conversations and answers, including saved source excerpts and evidence maps | Until you delete the conversation or your account. Deletion removes them from our database immediately |
 | Daily usage records | 90 days. Deleted sooner with your account |
 | Answer ratings | Until you delete the conversation or your account |
 | Service performance records | 90 days. Records linked to your coded ID are deleted sooner if you turn off product analytics or delete your account |
