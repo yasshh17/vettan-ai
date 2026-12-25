@@ -64,8 +64,8 @@ SOURCES = [
 TAVILY_ANSWER = "RSV vaccines are about 95% effective at preventing hospitalization in older adults."
 
 
-def synthesis_prompt(sources=None, tavily_answers=None):
-    return rp._build_synthesis_prompt(QUERY, sources if sources is not None else SOURCES, tavily_answers)
+def synthesis_prompt(sources=None):
+    return rp._build_synthesis_prompt(QUERY, sources if sources is not None else SOURCES)
 
 
 # ---------------------------------------------------------------------------
@@ -124,18 +124,10 @@ check("the citation record carries the domain the renderer labels a link with",
 
 
 # ---------------------------------------------------------------------------
-print("\n[3] The search-engine summary is not presentable as a source")
+print("\n[3] The search-engine summary never reaches the model")
 
-p = synthesis_prompt(tavily_answers=[TAVILY_ANSWER])
-check("the summary still reaches the model", TAVILY_ANSWER in p)
-check("  ...labelled as something that must never be cited",
-      re.search(r"never be cited", p, re.I) is not None,
-      p[p.find("Quick context"):p.find("Quick context") + 240] if "Quick context" in p else "no summary block")
-check("  ...and said to have no source record of its own",
-      re.search(r"not a source", p, re.I) is not None)
-
-check("no summary block at all when the search engine returned none",
-      "Quick context" not in synthesis_prompt(tavily_answers=[]))
+p = synthesis_prompt()
+check("the prompt has no summary block", TAVILY_ANSWER not in p and "Quick context" not in p)
 
 
 # ---------------------------------------------------------------------------
@@ -195,6 +187,7 @@ sent = seen[-1]
 
 check("the synthesis call is the one captured", "Comprehensive Research Response" in sent, sent[:120])
 check("no fake domain reaches the model", "domain.com" not in sent)
+check("the search engine's summary doesn't reach the model", TAVILY_ANSWER not in sent)
 check("the combined endpoint reaches the model", COMBINED in sent)
 check("citations are still returned for the retrieved sources",
       [c["url"] for c in result["citations"]] == [s["url"] for s in SOURCES],

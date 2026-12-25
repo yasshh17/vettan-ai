@@ -44,7 +44,7 @@ SOURCES = [
 # ---------------------------------------------------------------------------
 print("\n[1] The prompt asks for structure a reader can scan")
 
-p = rp._build_synthesis_prompt(QUERY, SOURCES, None)
+p = rp._build_synthesis_prompt(QUERY, SOURCES)
 
 check("the prompt asks for ## headings", "## " in p and re.search(r"##\s*heading", p, re.I) is not None,
       next((ln.strip() for ln in p.splitlines() if "heading" in ln.lower()), "no heading line"))
