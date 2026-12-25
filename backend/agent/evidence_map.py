@@ -68,33 +68,37 @@ _CONTINUES = re.compile(r"^[a-z,;)]")
 _DIGIT = re.compile(r"\d")
 _WORD = re.compile(r"\w")
 _NUMBER = re.compile(
-    r"(?<![\w.])([$\u00a3\u20ac]?)(\d+(?:,\d{3})*(?:\.\d+)?)"
-    r"(?:\s?(thousand|million|billion|trillion|bn|mn|tn|k|m|b|t)(?![a-z]))?",
+    r"(?<![\w.])(?<![A-Za-z]-)([$\u00a3\u20ac]?)(\d+(?:,\d{3})*(?:\.\d+)?)"
+    r"(?:(\s?)(hundred|thousand|million|billion|trillion|bn|mn|tn|k|m|b|t)(?![a-z]))?",
     re.IGNORECASE,
 )
-_SCALES = {"thousand": 1e3, "k": 1e3, "million": 1e6, "mn": 1e6, "m": 1e6,
+_SCALES = {"hundred": 1e2, "thousand": 1e3, "k": 1e3, "million": 1e6, "mn": 1e6, "m": 1e6,
            "billion": 1e9, "bn": 1e9, "b": 1e9, "trillion": 1e12, "tn": 1e12, "t": 1e12}
 _UNITS = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
           "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
 _TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
 _WORD_VALUES = {w: i for i, w in enumerate(_UNITS, 2)} | {w: 20 + 10 * i for i, w in enumerate(_TENS)}
 _WORD_NUMBER = re.compile(
-    r"\b(" + "|".join(_TENS) + r")(?:-(one|" + "|".join(_UNITS[:8]) + r"))?\b|\b(" + "|".join(_UNITS) + r")\b",
+    r"(?:\b(" + "|".join(_TENS) + r")(?:-(one|" + "|".join(_UNITS[:8]) + r"))?\b|\b(" + "|".join(_UNITS) + r")\b)"
+    r"(?:\s+(hundred|thousand|million|billion|trillion)\b)?",
     re.IGNORECASE,
 )
 _CONTRADICTS = re.compile(r"\bcontradict", re.IGNORECASE)
-_NOT_CONTRADICT = re.compile(r"\b(?:not|no|never|without|n't)\s+(?:\w+\s+){0,2}contradict", re.IGNORECASE)
+_NOT_CONTRADICT = re.compile(r"(?:\b(?:not|no|never|without|neither|nor)|n't)\s+(?:\w+\s+){0,2}contradict",
+                             re.IGNORECASE)
 _QUALIFIERS = [
     (re.compile(r"\bup to\b|\bas (?:much|many) as\b", re.IGNORECASE),
      re.compile(r"\bup to\b|\bas (?:much|many) as\b|\bat most\b", re.IGNORECASE)),
-    (re.compile(r"\b(?:could|might)\b|\bmay\b", re.IGNORECASE),
-     re.compile(r"\b(?:could|might|can|possibl\w*|potential\w*)\b|\bmay\b", re.IGNORECASE)),
+    (re.compile(r"(?i:\b(?:could|might)\b)|\bmay\b"),
+     re.compile(r"(?i:\b(?:could|might|possibl\w*|potential\w*)\b)|\bmay\b")),
     (re.compile(r"\bsome\b", re.IGNORECASE),
      re.compile(r"\b(?:some|certain|several|a few)\b", re.IGNORECASE)),
     (re.compile(r"\b(?:nearly|almost|roughly|approximately)\b", re.IGNORECASE),
      re.compile(r"\b(?:nearly|almost|roughly|approximately|about|around|close to)\b", re.IGNORECASE)),
 ]
-_COMPARISON_Q = re.compile(r"\b(best|top \d+|vs\.?|versus|compare[sd]?|comparison|alternatives?)\b", re.IGNORECASE)
+_COMPARISON_Q = re.compile(r"\b(best(?! practices?)|top \d+|vs\.?|versus|compare[sd]?|comparison|alternatives?)\b",
+                           re.IGNORECASE)
+_UNSAFE_ID = re.compile(r"[^\w-]")
 
 _extract_http: Optional[httpx.AsyncClient] = None
 
@@ -157,10 +161,10 @@ def _read_as(url: str, text: str) -> str:
 
 
 def _cap_words(text: str) -> Tuple[str, bool]:
-    words = text.split()
-    if len(words) <= MAX_WORDS_PER_SOURCE:
-        return text, False
-    return " ".join(words[:MAX_WORDS_PER_SOURCE]), True
+    for i, word in enumerate(re.finditer(r"\S+", text), 1):
+        if i == MAX_WORDS_PER_SOURCE:
+            return (text[:word.end()], True) if text[word.end():].strip() else (text, False)
+    return text, False
 
 
 async def _extract(urls: List[str]) -> Dict[str, str]:
@@ -312,15 +316,14 @@ def split_units(text: str) -> List[Dict[str, Any]]:
 
 def numbers_in(text: str) -> List[float]:
     found = []
-    for currency, digits, scale in _NUMBER.findall(text or ""):
-        if scale and len(scale) == 1 and not currency:
+    for currency, digits, space, scale in _NUMBER.findall(text or ""):
+        if scale and len(scale) == 1 and not currency and (space or scale.lower() in "bt"):
             scale = ""
         found.append(float(digits.replace(",", "")) * _SCALES.get(scale.lower(), 1))
-    for tens, unit, word in _WORD_NUMBER.findall(text or ""):
-        if word:
-            found.append(float(_WORD_VALUES[word.lower()]))
-        else:
-            found.append(float(_WORD_VALUES[tens.lower()] + (_WORD_VALUES.get(unit.lower(), 1) if unit else 0)))
+    for tens, unit, word, scale in _WORD_NUMBER.findall(text or ""):
+        value = _WORD_VALUES[word.lower()] if word else _WORD_VALUES[tens.lower()] + (
+            _WORD_VALUES.get(unit.lower(), 1) if unit else 0)
+        found.append(float(value) * _SCALES.get(scale.lower(), 1))
     return found
 
 
@@ -567,7 +570,7 @@ def resolve(
     removed: List[Dict[str, Any]] = []
     seen = set()
     for s in (raw.get("steps") or [])[:MAX_STEPS]:
-        sid = str(s.get("id") or "")
+        sid = _UNSAFE_ID.sub("", str(s.get("id") or ""))[:40]
         if not sid or sid in seen:
             continue
         seen.add(sid)
@@ -643,6 +646,8 @@ def apply_support(draft: Dict[str, Any], results: Optional[Dict[str, Dict[str, s
     steps: List[Dict[str, Any]] = []
     for s in draft["steps"]:
         check = results.get(f"step:{s['id']}")
+        if check is not None and says_contradicted(check["reason"]):
+            check = {**check, "status": "contradicted"}
         if check is None or check["status"] == "insufficient":
             reason = "check_failed" if failed or check is None else "check_insufficient"
             removed.append({"id": s["id"], "label": s["label"], "reason": reason,
@@ -801,7 +806,7 @@ async def build_map(
         },
         "cost_usd": cost,
     }
-    if results is None:
+    if results is None or checked["counts"]["removed_by"]["check_failed"]:
         raise MapBuildError("support_check_failed", built)
     if checked["counts"]["steps"] < MIN_STEPS:
         raise MapBuildError("too_few_steps", built)
@@ -824,6 +829,8 @@ async def build_with_timeout(
 def moderation_text(built: Dict[str, Any]) -> str:
     parts = [built.get("title") or ""]
     parts += [g["title"] for g in built.get("groups", [])]
+    for item in built.get("removed_steps", []):
+        parts += [item.get("label") or "", item.get("check_reason") or ""]
     for item in built.get("steps", []) + built.get("things_to_know", []):
         parts += [item.get("label") or "", item.get("reason") or ""]
         for q in item.get("quotes", []):
