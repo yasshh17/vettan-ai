@@ -25,7 +25,7 @@ QUESTIONS = [
     "Cancer vaccine developments",
     "Can you find a case where a cat needed surgery for an intestinal blockage?",
 ]
-RUNS = [("gpt-4.1-mini", 1), ("gpt-4.1-mini", 2), ("gpt-4.1-mini", 3), ("gpt-4o-mini", 1)]
+RUNS = [("gpt-4.1-mini", 1), ("gpt-4.1-mini", 2), ("gpt-4.1-mini", 3)]
 REVIEW_RUN = ("gpt-4.1-mini", 1)
 RESULTS = HERE / "results" / "evidence_map"
 
@@ -54,21 +54,43 @@ async def load_pages(answer, out):
     return pages, em.pages_cost(pages)
 
 
+def things_report(draft, results, kept):
+    labels = {t["label"] for t in kept}
+    rows = []
+    for n, t in enumerate(draft["things_to_know"]):
+        checks = {k: v for k, v in (results or {}).items() if k == f"thing:{n}" or k.startswith(f"thing:{n}:")
+                  or k == f"gap:{n}"}
+        rows.append({"label": t["label"], "kind": t["kind"], "kept": t["label"] in labels,
+                     "checks": {k: f"{v.get('status')}: {v.get('reason')}" for k, v in checks.items()}})
+    return rows
+
+
 async def run(reuse, out):
     rows = []
+    real_apply = em.apply_support
+    seen = {}
+
+    def spy(draft, results):
+        built = real_apply(draft, results)
+        seen["things"] = things_report(draft, results, built["things_to_know"])
+        return built
+
+    em.apply_support = spy
     for question in QUESTIONS:
         answer = await load_answer(question, reuse, out)
         pages, read_cost = await load_pages(answer, out)
         rows.append({"question": question, "pages": pages, "pages_cost": read_cost})
         for model, n in RUNS:
+            seen.clear()
             try:
                 built, error = await em.build_with_timeout(question, answer["output"], answer["sources"],
                                                            model, pages=pages), None
             except em.MapBuildError as e:
                 built, error = e.partial, e.code
             (out / f"{slug(question)}.{model}.run{n}.json").write_text(
-                json.dumps({"error": error, "map": built}, indent=2, ensure_ascii=False))
-            rows.append({"question": question, "model": model, "run": n, "built": built, "error": error})
+                json.dumps({"error": error, "map": built, "things": seen.get("things")}, indent=2, ensure_ascii=False))
+            rows.append({"question": question, "model": model, "run": n, "built": built, "error": error,
+                         "things": seen.get("things") or []})
     return rows
 
 
@@ -99,7 +121,11 @@ def report(rows, out):
               f"{r['no_citation']:>8}/{r['check_insufficient']}/{r['check_failed']:<5} {c['steps']:>4} "
               f"{s['supported']:>3} {s['partial']:>3} {s['contradicted']:>3} {s['conflicting']:>3} "
               f"{secs:>5.1f} {b['cost_usd'] or 0:>7.4f}  "
-              f"{'NO MAP: ' + row['error'] if row['error'] else 'map'}")
+              f"{'NO MAP: ' + row['error'] if row['error'] else 'map'}  narrowed {c.get('citations_narrowed', 0)}")
+        for t in row["things"]:
+            print(f"    {'KEPT   ' if t['kept'] else 'DROPPED'} {t['kind']:<7} {t['label'][:70]}")
+            for key, verdict in t["checks"].items():
+                print(f"        {key}: {verdict[:110]}")
         totals.setdefault(row["model"], []).append((secs, b["cost_usd"] or 0, row["error"]))
     print()
     for model, runs in totals.items():
@@ -163,8 +189,9 @@ def review(rows, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--reuse", help="date folder of saved answers to map again, e.g. 2026-12-25")
+    parser.add_argument("--out", help="results folder name; saved page text in it is reused")
     args = parser.parse_args()
-    out = RESULTS / f"{datetime.now(timezone.utc):%Y-%m-%d}-citations"
+    out = RESULTS / (args.out or f"{datetime.now(timezone.utc):%Y-%m-%d}-citations")
     out.mkdir(parents=True, exist_ok=True)
     rows = asyncio.run(run(args.reuse, out))
     report(rows, out)
