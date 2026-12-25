@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import re
@@ -24,78 +25,158 @@ QUESTIONS = [
     "Cancer vaccine developments",
     "Can you find a case where a cat needed surgery for an intestinal blockage?",
 ]
-MODELS = ["gpt-4o-mini", "gpt-4.1-mini"]
-OUT = HERE / "results" / "evidence_map" / datetime.now(timezone.utc).strftime("%Y-%m-%d")
+RUNS = [("gpt-4.1-mini", 1), ("gpt-4.1-mini", 2), ("gpt-4.1-mini", 3), ("gpt-4o-mini", 1)]
+REVIEW_RUN = ("gpt-4.1-mini", 1)
+RESULTS = HERE / "results" / "evidence_map"
 
 
 def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:48]
 
 
-def poor_reasons(built):
-    c = built["counts"]
-    reasons = []
-    if c["quotes_proposed"] and c["quotes_matched"] / c["quotes_proposed"] < 0.5:
-        reasons.append(f"only {c['quotes_matched']}/{c['quotes_proposed']} quotes matched")
-    backed = c["steps_by_status"]["supported"] + c["steps_by_status"]["partial"]
-    if c["steps"] and backed / c["steps"] < 0.5:
-        reasons.append(f"only {backed}/{c['steps']} steps Supported or Partial")
-    if c["steps"] < 3:
-        reasons.append(f"{c['steps']} steps")
-    return reasons
+async def load_answer(question, reuse, out):
+    name = slug(question)
+    if reuse:
+        return json.loads((RESULTS / reuse / f"{name}.answer.json").read_text())
+    answer = await rp.research_complete(question)
+    saved = {"question": question, "output": answer["output"], "sources": answer.get("sources") or [],
+             "answer_cost_usd": answer["analytics"].get("estimated_cost_usd")}
+    (out / f"{name}.answer.json").write_text(json.dumps(saved, indent=2))
+    return saved
 
 
-async def run():
-    OUT.mkdir(parents=True, exist_ok=True)
+async def load_pages(answer, out):
+    path = out / f"{slug(answer['question'])}.pages.json"
+    if path.exists():
+        return json.loads(path.read_text()), 0.0
+    pages = await em.read_pages(answer["sources"])
+    path.write_text(json.dumps(pages, indent=2, ensure_ascii=False))
+    return pages, em.pages_cost(pages)
+
+
+async def run(reuse, out):
     rows = []
     for question in QUESTIONS:
-        answer = await rp.research_complete(question)
-        sources = answer.get("sources") or []
-        name = slug(question)
-        (OUT / f"{name}.answer.json").write_text(json.dumps(
-            {"question": question, "output": answer["output"], "sources": sources,
-             "answer_cost_usd": answer["analytics"].get("estimated_cost_usd")}, indent=2))
-        for model in MODELS:
+        answer = await load_answer(question, reuse, out)
+        pages, read_cost = await load_pages(answer, out)
+        rows.append({"question": question, "pages": pages, "pages_cost": read_cost})
+        for model, n in RUNS:
             try:
-                built = await em.build_with_timeout(question, answer["output"], sources, model)
+                built, error = await em.build_with_timeout(question, answer["output"], answer["sources"],
+                                                           model, pages=pages), None
             except em.MapBuildError as e:
-                rows.append({"question": question, "model": model, "error": e.code})
-                continue
-            (OUT / f"{name}.{model}.json").write_text(json.dumps(built, indent=2, ensure_ascii=False))
-            rows.append({"question": question, "model": model, "built": built})
+                built, error = e.partial, e.code
+            (out / f"{slug(question)}.{model}.run{n}.json").write_text(
+                json.dumps({"error": error, "map": built}, indent=2, ensure_ascii=False))
+            rows.append({"question": question, "model": model, "run": n, "built": built, "error": error})
     return rows
 
 
-def report(rows):
-    header = (f"{'question':<40} {'model':<13} {'quotes':>9} {'steps':>5} "
-              f"{'sup/par/con/cnf/ins':>19} {'full/abs/exc':>12} {'secs':>5} {'cost':>8}")
+def report(rows, out):
+    header = (f"{'question':<30} {'model':<13} {'run':>3} {'layout':<10} {'proposed':>8} "
+              f"{'removed nc/ck/fl':>16} {'kept':>4} {'sup':>3} {'par':>3} {'con':>3} {'cnf':>3} "
+              f"{'arrows s/i':>10} {'secs':>5} {'cost':>7}  result")
     print(header)
     print("-" * len(header))
-    poor = []
+    totals = {}
     for row in rows:
-        q = row["question"][:40]
-        if "error" in row:
-            print(f"{q:<40} {row['model']:<13} FAILED: {row['error']}")
-            poor.append((row["question"], row["model"], [f"build failed ({row['error']})"]))
+        q = row["question"][:30]
+        if "pages" in row:
+            reads = [p["read_as"] for p in row["pages"]]
+            print(f"{q:<30} pages read once: full {reads.count('full_text')}, abstract {reads.count('abstract')}, "
+                  f"excerpt {reads.count('excerpt')}, cost {row['pages_cost']:.4f}")
             continue
         b = row["built"]
+        if b is None:
+            print(f"{q:<30} {row['model']:<13} {row['run']:>3} FAILED before a map: {row['error']}")
+            totals.setdefault(row["model"], []).append((None, None, row["error"]))
+            continue
         c = b["counts"]
         s = c["steps_by_status"]
-        reads = [src["read_as"] for src in b["sources"]]
-        print(f"{q:<40} {row['model']:<13} {c['quotes_matched']:>4}/{c['quotes_proposed']:<4} {c['steps']:>5} "
-              f"{s['supported']:>3}/{s['partial']}/{s['contradicted']}/{s['conflicting']}/{s['insufficient']:<7} "
-              f"{reads.count('full_text'):>4}/{reads.count('abstract')}/{reads.count('excerpt'):<5} "
-              f"{b['timing_ms']['total'] / 1000:>5.1f} {b['cost_usd'] or 0:>8.4f}")
-        reasons = poor_reasons(b)
-        if reasons:
-            poor.append((row["question"], row["model"], reasons))
+        r = c["removed_by"]
+        secs = b["timing_ms"]["total"] / 1000
+        print(f"{q:<30} {row['model']:<13} {row['run']:>3} {b['layout']:<10} {c['steps_proposed']:>8} "
+              f"{r['no_citation']:>8}/{r['check_insufficient']}/{r['check_failed']:<5} {c['steps']:>4} "
+              f"{s['supported']:>3} {s['partial']:>3} {s['contradicted']:>3} {s['conflicting']:>3} "
+              f"{c['arrows_stated']:>6}/{c['arrows_inferred']:<3} {secs:>5.1f} {b['cost_usd'] or 0:>7.4f}  "
+              f"{'NO MAP: ' + row['error'] if row['error'] else 'map'}")
+        totals.setdefault(row["model"], []).append((secs, b["cost_usd"] or 0, row["error"]))
     print()
-    if not poor:
-        print("No poor maps.")
-    for question, model, reasons in poor:
-        print(f"POOR  {question} [{model}]: {'; '.join(reasons)}")
-    print(f"\nSaved to {OUT}")
+    for model, runs in totals.items():
+        done = [r for r in runs if r[0] is not None]
+        print(f"{model}: {len(runs)} runs, {sum(1 for r in runs if r[2])} with no map, "
+              f"average {sum(r[0] for r in done) / len(done):.1f}s and ${sum(r[1] for r in done) / len(done):.4f} per run")
+    print(f"Page reading: ${sum(r['pages_cost'] for r in rows if 'pages' in r):.4f} in total")
+    print(f"\nSaved to {out}")
+
+
+def cell(text):
+    return str(text or "").replace("|", "\\|").replace("\n", " ")
+
+
+def cited(quotes, sources):
+    texts, links = [], []
+    for q in quotes:
+        first, last = q["sentences"]
+        where = " > ".join(cell(x) for x in (q.get("heading"), q.get("columns")) if x)
+        number = f"{q['source_id']} \u27e6{first}\u27e7" if first == last else f"{q['source_id']} \u27e6{first}\u2013{last}\u27e7"
+        texts.append(f"{number} {('(' + where + ') ') if where else ''}\"{cell(q['text'])}\"")
+        links.append(f"[{q['source_id']}]({sources[q['source_id']]['url']})")
+    return "<br><br>".join(texts) or "none", "<br>".join(dict.fromkeys(links)) or "none"
+
+
+def review(rows, out):
+    lines = [
+        "# Evidence map review",
+        "",
+        f"One run per question, chosen before the trial ran: {REVIEW_RUN[0]}, run {REVIEW_RUN[1]}. "
+        "Statuses and reasons come from the support check (gpt-4.1-mini). Fill in My verdict.",
+        "",
+    ]
+    for row in rows:
+        if "pages" in row or (row.get("model"), row.get("run")) != REVIEW_RUN:
+            continue
+        b = row["built"]
+        lines += [f"## {row['question']}", ""]
+        if b is None:
+            lines += [f"No map: the build failed ({row['error']}).", ""]
+            continue
+        sources = {s["id"]: s for s in b["sources"]}
+        result = f"no map returned ({row['error']}); the steps that survived are below" if row["error"] else "map returned"
+        lines += [f"Layout: {b['layout']}. Result: {result}.", ""]
+        lines += [f"- {s['id']}: [{cell(s['title']) or s['url']}]({s['url']}) ({s['read_as']})" for s in b["sources"]]
+        lines += ["", "| # | Item | Status | Reason | Cited text | Source | My verdict |",
+                  "|---|---|---|---|---|---|---|"]
+        groups = {g["id"]: g["title"] for g in b["groups"]}
+        labels = {s["id"]: s["label"] for s in b["steps"]}
+        n = 0
+        for s in b["steps"]:
+            n += 1
+            text, links = cited(s["quotes"], sources)
+            lines.append(f"| {n} | Step: {cell(s['label'])} ({cell(groups.get(s['group_id']))}) | {s['status']} "
+                         f"| {cell(s.get('reason'))} | {text} | {links} | |")
+        for a in b["arrows"]:
+            n += 1
+            text, links = cited(a["quotes"], sources)
+            status = f"stated ({a['support']})" if a["basis"] == "stated" else "inferred"
+            claim = f"{cell(labels[a['from']])} \u2192 {cell(labels[a['to']])}: {cell(a['label'])}"
+            if a.get("condition"):
+                claim += f" (if {cell(a['condition'])})"
+            lines.append(f"| {n} | Arrow: {claim} | {status} | {cell(a.get('reason'))} | {text} | {links} | |")
+        if b["removed_steps"]:
+            lines += ["", "Removed steps (not in the map):", "", "| Step | Why | Check's reason |", "|---|---|---|"]
+            lines += [f"| {cell(r['label'])} | {r['reason']} | {cell(r.get('check_reason'))} |" for r in b["removed_steps"]]
+        lines.append("")
+    (out / "review.md").write_text("\n".join(lines))
+    print(f"Review: {out / 'review.md'}")
 
 
 if __name__ == "__main__":
-    report(asyncio.run(run()))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--reuse", help="date folder of saved answers to map again, e.g. 2026-12-25")
+    args = parser.parse_args()
+    out = RESULTS / f"{datetime.now(timezone.utc):%Y-%m-%d}-citations"
+    out.mkdir(parents=True, exist_ok=True)
+    rows = asyncio.run(run(args.reuse, out))
+    report(rows, out)
+    review(rows, out)
