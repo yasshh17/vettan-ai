@@ -26,6 +26,11 @@ load_dotenv()
 _schema_ready_shared: bool = False
 
 
+# Bump when answers change enough that an older cached one shouldn't be served again.
+# Saved chats keep their rows; they just stop matching new questions.
+CACHE_VERSION = 2
+
+
 class DuplicateSessionError(Exception):
     """The user already has a session with this query_hash. Permanent, so callers skip the retry."""
 
@@ -183,7 +188,7 @@ class VettanDatabaseV2:
     @staticmethod
     def generate_query_hash(query: str) -> str:
         normalized = query.lower().strip()
-        return hashlib.md5(normalized.encode()).hexdigest()
+        return hashlib.md5(f"v{CACHE_VERSION}:{normalized}".encode()).hexdigest()
 
     def owns_session(self, session_id: str, user_id: str) -> bool:
         """Ownership comes from the parent session, like the RLS policy. NULL user_id is owned by nobody."""

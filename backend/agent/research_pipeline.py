@@ -40,7 +40,6 @@ openai_client = AsyncOpenAI(
 
 # Plain REST with a pooled client: the SDK opens a connection per call and has no timeout.
 TAVILY_URL = "https://api.tavily.com/search"
-TAVILY_INCLUDE_ANSWER = True    # Off was no faster and cited ~1 fewer source
 TAVILY_CALL_TIMEOUT = 8.0
 TAVILY_WAVE_DEADLINE = 6.0      # finished searches are kept when this expires
 
@@ -188,7 +187,7 @@ async def _single_search(query: str, max_results: int = 5) -> Dict[str, Any]:
         "search_depth": "basic",
         "topic": "general",
         "days": 2,
-        "include_answer": TAVILY_INCLUDE_ANSWER,
+        "include_answer": False,
         "include_raw_content": False,
         "max_results": max_results,
         "include_domains": None,
@@ -203,14 +202,13 @@ async def _single_search(query: str, max_results: int = 5) -> Dict[str, Any]:
         result = response.json()
         return {
             "query": query,
-            "answer": result.get("answer", ""),
             "results": result.get("results", []),
             "success": True
         }
     except Exception as e:
         logger.error(f"Search failed: {type(e).__name__}")
         observability.capture(e)
-        return {"query": query, "answer": "", "results": [], "success": False}
+        return {"query": query, "results": [], "success": False}
 
 
 async def parallel_search(queries: List[str], max_results_per_query: int = 5) -> Dict[str, Any]:
@@ -238,7 +236,6 @@ async def parallel_search(queries: List[str], max_results_per_query: int = 5) ->
 
     all_sources = []
     seen_urls = set()
-    tavily_answers = []
     successful = 0
 
     for result in results:
@@ -246,8 +243,6 @@ async def parallel_search(queries: List[str], max_results_per_query: int = 5) ->
             continue
         if result.get("success"):
             successful += 1
-        if result.get("answer"):
-            tavily_answers.append(result["answer"])
 
         for source in result.get("results", []):
             url = source.get("url", "")
@@ -265,7 +260,6 @@ async def parallel_search(queries: List[str], max_results_per_query: int = 5) ->
 
     return {
         "sources": all_sources[:5],
-        "tavily_answers": tavily_answers,
         "successful_searches": successful,
         "total_searches": len(queries)
     }
@@ -275,7 +269,7 @@ SYNTHESIS_PROMPT = """You are Vettan, a world-class AI research assistant. Your 
 
 Based on the search results below, write a thorough and authoritative response to the user's question.
 
-Guidelines for world-class quality:
+{missing_instance}Guidelines for world-class quality:
 - Start with a concise overview paragraph summarizing the key findings
 - Organise the answer under ## headings in sentence case, each on its own line starting with ##; never use bold or plain text where a heading belongs
 - Keep every list item to a single line; never a bold lead-in followed by a paragraph
@@ -292,8 +286,6 @@ Guidelines for world-class quality:
 - Be comprehensive but concise — never more than 500 words
 - Do not end with a conclusion or summary section; stop when the content is covered
 - Prioritize depth on the most important findings over breadth across all topics
-
-{tavily_summary}
 
 Search Results:
 {search_context}
@@ -326,26 +318,24 @@ def _format_search_context(sources: List[Dict[str, Any]]) -> str:
     return "\n\n---\n\n".join(parts)
 
 
-def _build_synthesis_prompt(
-    query: str,
-    sources: List[Dict[str, Any]],
-    tavily_answers: List[str] = None
-) -> str:
-    tavily_summary = ""
-    if tavily_answers:
-        combined = " ".join(tavily_answers).strip()
-        if combined:
-            tavily_summary = (
-                f"Quick context from search engine: {combined}\n\n"
-                "(This summary is not a source: it has no URL and must never be cited. Use it only to "
-                "orient yourself; every claim you write must come from, and cite, one of the numbered "
-                "sources below.)"
-            )
+# Only questions that ask for an instance get this rule: given to every question, gpt-4o-mini
+# also opened "best X" answers by saying the sources had no ranking.
+_ASKS_FOR_INSTANCE = re.compile(
+    r"\b(?:find|show|give|name|cite|list|tell me about|is there|are there|do you know|know of)\b"
+    r"[^?.]*?\b(?:case|example|instance|patient|story|stories|study|studies|report)s?\b",
+    re.IGNORECASE,
+)
+MISSING_INSTANCE_RULE = (
+    "This question asks for a specific instance. If no search result contains one, your first sentence must "
+    "say so plainly, naming what is missing, before the overview. Then cover what the sources do say, and never "
+    "suggest they contain what they don't.\n\n"
+)
 
+
+def _build_synthesis_prompt(query: str, sources: List[Dict[str, Any]]) -> str:
+    missing_instance = MISSING_INSTANCE_RULE if _ASKS_FOR_INSTANCE.search(query) else ""
     return SYNTHESIS_PROMPT.format(
-        search_context=_format_search_context(sources),
-        tavily_summary=tavily_summary,
-        query=query
+        search_context=_format_search_context(sources), query=query, missing_instance=missing_instance
     )
 
 
@@ -364,10 +354,9 @@ def _build_citations(sources: List[Dict[str, Any]], query: str) -> List[Dict[str
 async def synthesize(
     query: str,
     sources: List[Dict[str, Any]],
-    tavily_answers: List[str] = None,
     stats: Optional[_RunStats] = None
 ) -> str:
-    prompt = _build_synthesis_prompt(query, sources, tavily_answers)
+    prompt = _build_synthesis_prompt(query, sources)
     stats = stats or _RunStats()
 
     try:
@@ -389,11 +378,10 @@ async def synthesize(
 async def synthesize_stream(
     query: str,
     sources: List[Dict[str, Any]],
-    tavily_answers: List[str] = None,
     stats: Optional[_RunStats] = None
 ) -> AsyncIterator[str]:
     """synthesize(), streamed as text deltas."""
-    prompt = _build_synthesis_prompt(query, sources, tavily_answers)
+    prompt = _build_synthesis_prompt(query, sources)
 
     stream = await openai_client.chat.completions.create(
         model="gpt-4o-mini",
@@ -517,7 +505,6 @@ async def research_complete(query: str) -> Dict[str, Any]:
         response_text = await synthesize(
             query=query,
             sources=search_results["sources"],
-            tavily_answers=search_results.get("tavily_answers", []),
             stats=stats
         )
 
@@ -610,7 +597,6 @@ async def research_stream(query: str) -> AsyncIterator[Dict[str, Any]]:
         async for delta in synthesize_stream(
             query=query,
             sources=sources,
-            tavily_answers=search_results.get("tavily_answers", []),
             stats=stats
         ):
             if ttft is None:
