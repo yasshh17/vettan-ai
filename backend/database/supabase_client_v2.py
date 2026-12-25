@@ -857,7 +857,7 @@ class VettanDatabaseV2:
 
             status = existing.get('status')
             started = _parse_ts(existing.get('started_at'))
-            if status == 'ready':
+            if status in ('ready', 'no_map'):
                 return False
             if status == 'building' and started is not None and started > stale_before:
                 return False

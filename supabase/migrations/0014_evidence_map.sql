@@ -18,7 +18,7 @@ create index if not exists idx_message_sources_session_id
 create table if not exists public.evidence_maps (
   message_id  uuid primary key references public.messages(id) on delete cascade,
   session_id  uuid not null references public.research_sessions(id) on delete cascade,
-  status      text not null check (status in ('building', 'ready', 'failed')),
+  status      text not null check (status in ('building', 'ready', 'no_map', 'failed')),
   map         jsonb,
   error       text,
   model       text,

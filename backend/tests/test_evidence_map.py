@@ -168,7 +168,7 @@ print("\n[3] The support check sets each status and removes what isn't backed")
 
 RAW = {
     "title": "How RAG works",
-    "layout": "flow",
+    "group_order": "ordered",
     "groups": [{"id": "g1", "title": "Retrieve"}, {"id": "g2", "title": "Generate"}],
     "steps": [
         {"id": "a", "group_id": "g1", "label": "Find passages", "status": "supported", "citations": [c("S1", 2)]},
@@ -179,15 +179,6 @@ RAW = {
         {"id": "e", "group_id": "g1", "label": "Uncited", "status": "supported", "citations": [c("S9", 1)]},
         {"id": "f", "group_id": "g2", "label": "Weak", "status": "supported", "citations": [c("S2", 1)]},
         {"id": "g", "group_id": "g1", "label": "One-sided conflict", "status": "conflicting", "citations": [c("S2", 1)]},
-    ],
-    "arrows": [
-        {"from_step": "a", "to_step": "b", "label": "passages feed the answer", "basis": "stated",
-         "condition": None, "citations": [c("S1", 2)]},
-        {"from_step": "b", "to_step": "c", "label": "x", "basis": "stated", "condition": None, "citations": []},
-        {"from_step": "a", "to_step": "e", "label": "to uncited", "basis": "inferred", "condition": None, "citations": []},
-        {"from_step": "a", "to_step": "f", "label": "to weak", "basis": "inferred", "condition": None, "citations": []},
-        {"from_step": "d", "to_step": "b", "label": "claimed", "basis": "stated", "condition": None,
-         "citations": [c("S1", 3)]},
     ],
     "things_to_know": [
         {"label": "Chunking: not described", "kind": "gap", "citations": []},
@@ -202,13 +193,10 @@ draft_steps = {s["id"]: s for s in draft["steps"]}
 check("a step with no citation that resolves is removed before the check",
       "e" not in draft_steps and {"id": "e", "label": "Uncited", "reason": "no_citation"} in draft["removed"])
 check("a step in an unknown group lands in Other", draft_steps["d"]["group_id"] == "other")
-check("an arrow to a removed step is dropped", ("a", "e") not in [(a["from"], a["to"]) for a in draft["arrows"]])
-check("a stated arrow without a citation becomes inferred", any(
-    a["from"] == "b" and a["basis"] == "inferred" and a["downgraded_from"] == "stated" for a in draft["arrows"]))
 
 items = em.support_items(draft)
-check("the check gets every step and cited arrow",
-      [i["id"] for i in items] == ["step:a", "step:b", "step:c", "step:d", "step:f", "step:g", "arrow:0", "arrow:3"],
+check("the check gets every step that has a citation",
+      [i["id"] for i in items] == ["step:a", "step:b", "step:c", "step:d", "step:f", "step:g"],
       str([i["id"] for i in items]))
 support_text = em.support_messages(items)[1]["content"]
 check("the check never sees the first model's status",
@@ -221,8 +209,6 @@ RESULTS = {
     "step:d": {"status": "contradicted", "reason": "Says the opposite."},
     "step:f": {"status": "insufficient", "reason": "Doesn't say this."},
     "step:g": {"status": "partial", "reason": "Part of it."},
-    "arrow:0": {"status": "supported", "reason": "States the passages feed the answer."},
-    "arrow:3": {"status": "insufficient", "reason": "No link stated."},
 }
 out = em.apply_support(draft, RESULTS)
 steps = {s["id"]: s for s in out["steps"]}
@@ -232,23 +218,73 @@ check("Conflicting with two sources stays Conflicting", steps["c"]["status"] == 
 check("Conflicting with one source takes the check's status", steps["g"]["status"] == "partial")
 check("a step the check finds Insufficient is removed", "f" not in steps and any(
     r["id"] == "f" and r["reason"] == "check_insufficient" for r in out["removed_steps"]))
-check("  ...and so are its arrows", ("a", "f") not in [(a["from"], a["to"]) for a in out["arrows"]])
 check("removed steps don't show up as gaps",
       all(t["label"] not in ("Uncited", "Weak") for t in out["things_to_know"]))
-arrows = {(a["from"], a["to"]): a for a in out["arrows"]}
-check("a stated arrow the check backs stays stated", arrows[("a", "b")]["basis"] == "stated"
-      and arrows[("a", "b")]["support"] == "supported")
-check("a stated arrow the check doesn't back becomes inferred with no citation",
-      arrows[("d", "b")]["basis"] == "inferred" and arrows[("d", "b")]["quotes"] == [])
 counts = out["counts"]
 check("proposed, removed and kept steps are counted",
       (counts["steps_proposed"], counts["steps_removed"], counts["steps"]) == (7, 2, 5)
-      and counts["removed_by"] == {"no_citation": 1, "check_insufficient": 1, "check_failed": 0}, str(counts))
+      and counts["removed_by"] == {"no_citation": 1, "check_insufficient": 1, "number_not_in_text": 0,
+                                   "check_failed": 0}, str(counts))
 check("status counts add up to the steps", sum(counts["steps_by_status"].values()) == counts["steps"])
 kinds = [(t["kind"], t["label"]) for t in out["things_to_know"]]
 check("a gap needs no citation, a caveat does, a dispute needs two sources",
       kinds == [("gap", "Chunking: not described"), ("caveat", "Retrieval can hurt")], str(kinds))
 check("things to know aren't counted as steps", counts["things_to_know"] == 2 and counts["steps"] == 5)
+
+print("\n[3b] Code rules on top of the check: numbers, qualifiers and contradictions")
+
+check("equivalent number forms are equal", all(em.numbers_in(a) == em.numbers_in(b) for a, b in [
+    ("3 days", "three days"), ("$1.5bn", "$1.5 billion"), ("49%", "49 percent"), ("3,000 cats", "3000 cats"),
+    ("seventy-eight trials", "78 trials"), ("$15.7tn", "$15.7 trillion"), ("$2m", "$2 million")]))
+check("a number inside a longer one doesn't count", em.missing_numbers("grew 27.5%", "up roughly 127.5%") == [27.5])
+check("a single-letter scale needs a currency sign", em.numbers_in("Phase 2b") == [2.0] and em.numbers_in("$2b") == [2e9])
+check("'one' as a word isn't a number", em.numbers_in("one of the best browsers") == [])
+check("a range matches its source range", em.missing_numbers("costs $3,000 to $6,000", "pay $3,000\u2013$6,000") == [])
+
+
+def single(label, cited, status, reason="The text states it."):
+    d = {"title": "", "group_order": "unordered", "groups": [{"id": "g", "title": "G"}], "things_to_know": [],
+         "removed": [], "tally": {"steps_proposed": 1, "things_dropped": 0, "citations_proposed": 1,
+                                  "citations_resolved": 1},
+         "steps": [{"id": "x", "group_id": "g", "label": label, "model_status": "supported",
+                    "quotes": [{"source_id": "S1", "text": cited, "heading": None, "columns": None}]}]}
+    out = em.apply_support(d, {"step:x": {"status": status, "reason": reason}})
+    return (out["steps"] or [None])[0], out["removed_steps"]
+
+
+step, removed = single("Sutures come out 3 to 5 days after surgery",
+                       "The sutures should be removed between 7 and 10 days after surgery.", "supported")
+check("a claim whose number isn't in the cited text can't be Supported",
+      step is None and removed[0]["reason"] == "number_not_in_text", str(removed))
+step, removed = single("RAG cuts hallucinations by up to 90%", "RAG systems can reduce hallucinations by up to 70%.", "partial")
+check("  ...or Partial", step is None and removed[0]["reason"] == "number_not_in_text")
+step, _ = single("Sutures come out seven to ten days after surgery",
+                 "The sutures should be removed between 7 and 10 days after surgery.", "supported")
+check("  ...but the same number in another form passes", step and step["status"] == "supported", str(step))
+step, _ = single("Companies see 3x returns on AI", "Top-performing companies are seeing up to 3x returns on AI investments.",
+                 "supported")
+check("a claim that drops 'up to' is at most Partial",
+      step["status"] == "partial" and "up to" in step["reason"], str(step))
+step, _ = single("AI will add $15.7 trillion by 2030", "AI could contribute up to $15.7 trillion by 2030.", "supported")
+check("  ...and so is one that drops 'could'", step["status"] == "partial", str(step))
+step, _ = single("Generative AI took half of private AI funding", "Generative AI accounted for nearly half of private AI funding.",
+                 "supported")
+check("  ...or 'nearly'", step["status"] == "partial", str(step))
+step, _ = single("Studies report retrieval does not always help", "Some studies report that retrieval does not always help.",
+                 "supported")
+check("  ...or 'some'", step["status"] == "partial", str(step))
+step, _ = single("RAG can reduce hallucinations by up to 70%", "RAG systems could reduce hallucinations by up to 70%.",
+                 "supported")
+check("a claim that keeps the qualifier stays Supported", step["status"] == "supported", str(step))
+step, _ = single("About 0.16 percent of cats get one a year", "Approximately 16 in 10,000 cats (0.16 percent) a year.",
+                 "supported")
+check("  ...including an equivalent like 'about' for 'approximately'", step["status"] == "supported", str(step))
+step, _ = single("Protections eliminate the risk", "Protections reduce but do not eliminate the risk.", "partial",
+                 "Text says protections reduce but do not eliminate risk, contradicting the claim.")
+check("a reason that says the text contradicts the claim makes it Contradicted", step["status"] == "contradicted", str(step))
+step, _ = single("Protections reduce the risk", "Protections reduce but do not eliminate the risk.", "supported",
+                 "The text states it and does not contradict the claim.")
+check("  ...but 'does not contradict' doesn't", step["status"] == "supported", str(step))
 
 missing = em.apply_support(draft, {k: v for k, v in RESULTS.items() if k != "step:a"})
 check("a step the check left out is removed, not kept",
@@ -256,16 +292,16 @@ check("a step the check left out is removed, not kept",
       and any(r["id"] == "a" and r["reason"] == "check_failed" for r in missing["removed_steps"]))
 failed = em.apply_support(draft, None)
 check("a failed check leaves nothing Supported: every checked step is removed",
-      failed["steps"] == [] and failed["arrows"] == [] and failed["counts"]["removed_by"]["check_failed"] == 6,
+      failed["steps"] == [] and failed["counts"]["removed_by"]["check_failed"] == 6,
       str(failed["counts"]))
 
-comparison = em.resolve(RAW, P, em.index_pages(P), "Best AI browsers right now")
-check("a best-of question gets groups and no arrows",
-      comparison["layout"] == "comparison" and comparison["arrows"] == [] and comparison["groups"])
-labelled = em.resolve({**RAW, "layout": "comparison"}, P, em.index_pages(P), "How do RAG systems work?")
-check("a map the model calls a comparison has no arrows", labelled["arrows"] == [])
-check("a flow question keeps its arrows", draft["layout"] == "flow" and draft["arrows"])
-
+check("a process keeps ordered groups", draft["group_order"] == "ordered")
+check("anything the model doesn't call a process is unordered",
+      em.resolve({**RAW, "group_order": "unordered"}, P, em.index_pages(P), "How do RAG systems work?")["group_order"]
+      == "unordered")
+check("a best-of question is unordered even if the model says ordered",
+      em.resolve(RAW, P, em.index_pages(P), "Best AI browsers right now")["group_order"] == "unordered")
+check("a map has no arrows", "arrows" not in draft and "arrows" not in out and "arrows" not in em.MAP_SCHEMA["properties"])
 
 print("\n[4] Pages that can't be read fall back to the saved excerpt")
 
@@ -352,7 +388,7 @@ print("\n[6] Endpoints: flag, access and refusals")
 
 GOOD_MAP = {
     "title": "How RAG works",
-    "layout": "flow",
+    "group_order": "ordered",
     "groups": [{"id": "g1", "title": "Retrieve"}, {"id": "g2", "title": "Generate"}],
     "steps": [
         {"id": "a", "group_id": "g1", "label": "Combine retriever and generator", "status": "supported",
@@ -360,8 +396,6 @@ GOOD_MAP = {
         {"id": "b", "group_id": "g1", "label": "Find passages", "status": "supported", "citations": [c("S1", 2)]},
         {"id": "c", "group_id": "g2", "label": "Retrieval can hurt", "status": "partial", "citations": [c("S2", 1)]},
     ],
-    "arrows": [{"from_step": "a", "to_step": "b", "label": "retrieve first", "basis": "inferred",
-                "condition": None, "citations": []}],
     "things_to_know": [{"label": "Chunking: not described", "kind": "gap", "citations": []}],
 }
 model_mode = {"mode": "ok"}
@@ -427,7 +461,7 @@ class FakeDB:
 
     def claim_evidence_map(self, session_id, message_id, user_id, model, stale_before):
         row = self.maps.get(message_id)
-        if row and (row["status"] == "ready" or (row["status"] == "building" and not em.is_stale(row))):
+        if row and (row["status"] in ("ready", "no_map") or (row["status"] == "building" and not em.is_stale(row))):
             return False
         self.maps[message_id] = {"status": "building", "map": None, "error": None, "model": model,
                                  "attempts": (row or {}).get("attempts", 0) + 1,
@@ -544,9 +578,14 @@ check("  ...saved as ready", db.maps[A_ID]["status"] == "ready")
 check("  ...quotes are the page's own sentences",
       body["map"]["steps"][0]["quotes"][0]["text"] == "Retrieval-augmented generation combines a retriever with a generator.",
       str(body["map"]["steps"][0]))
+steps_by_id = {s["id"]: s for s in body["map"]["steps"]}
 check("  ...statuses and reasons come from the support check",
-      all(s["status"] == "supported" and s["reason"] == "The text states it." for s in body["map"]["steps"]),
+      all(steps_by_id[k]["status"] == "supported" and steps_by_id[k]["reason"] == "The text states it." for k in "ab"),
       str(body["map"]["steps"]))
+check("  ...then the code rules: a step that drops the source's 'some' is Partial",
+      steps_by_id["c"]["status"] == "partial" and '"some"' in steps_by_id["c"]["reason"], str(steps_by_id["c"]))
+check("  ...ordered groups and no arrows in the response",
+      body["map"]["group_order"] == "ordered" and "arrows" not in body["map"], str(list(body["map"])))
 check("  ...the check ran once on gpt-4.1-mini", calls["support_check"] == 1 and body["map"]["support_model"] == "gpt-4.1-mini")
 check("  ...sources say how each was read",
       [s["read_as"] for s in body["map"]["sources"]] == ["full_text", "abstract"], str(body["map"]["sources"]))
@@ -591,44 +630,52 @@ r = post()
 check("pages that can't be read still build from excerpts", r.status_code == 200, r.text[:120])
 check("  ...and say so", all(s["note"] == em.PAGE_NOTE for s in r.json()["map"]["sources"]))
 
+NO_MAP = {"status": "no_map", "map": None, "error": None, "reason": "too_few_steps",
+          "message": "Too little of this answer is backed by its sources to make a map. You weren't charged."}
+
 reset()
 saved_steps = GOOD_MAP["steps"]
 GOOD_MAP["steps"] = [{**st, "citations": [c("S1", 99)]} for st in saved_steps]
 r = post()
-check("citations that don't resolve leave too few steps: no map, refunded",
-      r.status_code == 502 and db.maps[A_ID]["error"] == "too_few_steps" and len(store.refunded) == 1, r.text[:160])
+check("citations that don't resolve leave too few steps: a normal no-map result",
+      r.status_code == 200 and r.json() == NO_MAP, r.text[:200])
+check("  ...refunded", len(store.refunded) == 1 and store.refunded == store.reserved)
+check("  ...saved as no_map", db.maps[A_ID]["status"] == "no_map" and db.maps[A_ID]["error"] == "too_few_steps")
+check("  ...the message doesn't suggest trying again", "again" not in r.json()["message"].lower())
 check("  ...the check isn't called for steps already removed", calls["support_check"] == 0)
+
+r = post()
+check("asking again returns the same no-map result with no charge or build",
+      r.status_code == 200 and r.json() == NO_MAP and len(store.reserved) == 1 and calls["evidence_map"] == 1)
+check("GET returns the no-map result too", get().json() == NO_MAP, get().text[:200])
 
 reset()
 GOOD_MAP["steps"] = []
 r = post()
-check("a map with no steps fails and is refunded",
-      r.status_code == 502 and db.maps[A_ID]["error"] == "too_few_steps" and len(store.refunded) == 1, r.text[:120])
+check("a map with no steps is a no-map result", r.status_code == 200 and r.json() == NO_MAP, r.text[:120])
 
 reset()
 GOOD_MAP["steps"] = saved_steps[:2]
 r = post()
-check("a map with 2 backed steps returns no map and is refunded",
-      r.status_code == 502 and r.json()["detail"] == "Couldn't build the map. You weren't charged."
-      and db.maps[A_ID]["error"] == "too_few_steps" and store.refunded == store.reserved, r.text[:120])
+check("a map with 2 backed steps is a no-map result, refunded",
+      r.status_code == 200 and r.json() == NO_MAP and store.refunded == store.reserved, r.text[:120])
 GOOD_MAP["steps"] = saved_steps
-
-reset()
-support_mode["mode"] = "raise"
-r = post()
-check("a failed support check removes every step: no map, refunded",
-      r.status_code == 502 and db.maps[A_ID]["error"] == "too_few_steps" and len(store.refunded) == 1, r.text[:120])
-check("  ...nothing saved as ready", db.maps[A_ID]["status"] == "failed" and db.maps[A_ID]["map"] is None)
 
 reset()
 support_mode["mode"] = "insufficient"
 r = post()
-check("a check that backs nothing: no map, refunded",
-      r.status_code == 502 and db.maps[A_ID]["error"] == "too_few_steps" and len(store.refunded) == 1, r.text[:120])
+check("a check that backs nothing is a no-map result, refunded",
+      r.status_code == 200 and r.json() == NO_MAP and len(store.refunded) == 1, r.text[:120])
 
+reset()
+support_mode["mode"] = "raise"
+r = post()
+check("a failed support check is a failure, not a no-map result",
+      r.status_code == 502 and db.maps[A_ID]["error"] == "support_check_failed" and len(store.refunded) == 1, r.text[:120])
+check("  ...nothing saved as ready", db.maps[A_ID]["status"] == "failed" and db.maps[A_ID]["map"] is None)
 support_mode["mode"] = "ok"
 r = post()
-check("retry after no map rebuilds it", r.status_code == 200 and r.json()["status"] == "ready", r.text[:120])
+check("  ...and can be retried", r.status_code == 200 and r.json()["status"] == "ready", r.text[:120])
 
 reset()
 db.maps[A_ID] = {"status": "building", "started_at": datetime.now(timezone.utc).isoformat(), "attempts": 1}

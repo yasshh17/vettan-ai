@@ -119,6 +119,10 @@ try:
                  values (%s, %s, 1, 'https://example.org/2')""", (a_message, a_session)))
         check("Alice can update her own map", conn.execute(
               "update public.evidence_maps set status = 'failed' where message_id = %s", (a_message,)).rowcount == 1)
+        check("a map can be saved as no_map", conn.execute(
+              "update public.evidence_maps set status = 'no_map' where message_id = %s", (a_message,)).rowcount == 1)
+        check("an unknown status is refused", fails(conn,
+              "update public.evidence_maps set status = 'done' where message_id = %s", (a_message,)))
     check("Bob's rows are untouched", count("evidence_maps", "message_id = %s and status = 'ready'", (b_message,)) == 1
           and count("message_sources", "message_id = %s", (b_message,)) == 1)
 

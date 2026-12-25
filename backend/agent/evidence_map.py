@@ -35,7 +35,6 @@ MIN_STEPS = 3
 MAX_LABEL_CHARS = 120
 MAX_REASON_CHARS = 200
 MAX_STEPS = 40
-MAX_ARROWS = 60
 MAX_THINGS = 12
 ABSTRACT_MAX_WORDS = 400
 
@@ -68,6 +67,33 @@ _CSV_COMMA = re.compile(r"[^\s\d],\S|\S,[^\s\d]")
 _CONTINUES = re.compile(r"^[a-z,;)]")
 _DIGIT = re.compile(r"\d")
 _WORD = re.compile(r"\w")
+_NUMBER = re.compile(
+    r"(?<![\w.])([$\u00a3\u20ac]?)(\d+(?:,\d{3})*(?:\.\d+)?)"
+    r"(?:\s?(thousand|million|billion|trillion|bn|mn|tn|k|m|b|t)(?![a-z]))?",
+    re.IGNORECASE,
+)
+_SCALES = {"thousand": 1e3, "k": 1e3, "million": 1e6, "mn": 1e6, "m": 1e6,
+           "billion": 1e9, "bn": 1e9, "b": 1e9, "trillion": 1e12, "tn": 1e12, "t": 1e12}
+_UNITS = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+          "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+_TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+_WORD_VALUES = {w: i for i, w in enumerate(_UNITS, 2)} | {w: 20 + 10 * i for i, w in enumerate(_TENS)}
+_WORD_NUMBER = re.compile(
+    r"\b(" + "|".join(_TENS) + r")(?:-(one|" + "|".join(_UNITS[:8]) + r"))?\b|\b(" + "|".join(_UNITS) + r")\b",
+    re.IGNORECASE,
+)
+_CONTRADICTS = re.compile(r"\bcontradict", re.IGNORECASE)
+_NOT_CONTRADICT = re.compile(r"\b(?:not|no|never|without|n't)\s+(?:\w+\s+){0,2}contradict", re.IGNORECASE)
+_QUALIFIERS = [
+    (re.compile(r"\bup to\b|\bas (?:much|many) as\b", re.IGNORECASE),
+     re.compile(r"\bup to\b|\bas (?:much|many) as\b|\bat most\b", re.IGNORECASE)),
+    (re.compile(r"\b(?:could|might)\b|\bmay\b", re.IGNORECASE),
+     re.compile(r"\b(?:could|might|can|possibl\w*|potential\w*)\b|\bmay\b", re.IGNORECASE)),
+    (re.compile(r"\bsome\b", re.IGNORECASE),
+     re.compile(r"\b(?:some|certain|several|a few)\b", re.IGNORECASE)),
+    (re.compile(r"\b(?:nearly|almost|roughly|approximately)\b", re.IGNORECASE),
+     re.compile(r"\b(?:nearly|almost|roughly|approximately|about|around|close to)\b", re.IGNORECASE)),
+]
 _COMPARISON_Q = re.compile(r"\b(best|top \d+|vs\.?|versus|compare[sd]?|comparison|alternatives?)\b", re.IGNORECASE)
 
 _extract_http: Optional[httpx.AsyncClient] = None
@@ -284,6 +310,37 @@ def split_units(text: str) -> List[Dict[str, Any]]:
     return units
 
 
+def numbers_in(text: str) -> List[float]:
+    found = []
+    for currency, digits, scale in _NUMBER.findall(text or ""):
+        if scale and len(scale) == 1 and not currency:
+            scale = ""
+        found.append(float(digits.replace(",", "")) * _SCALES.get(scale.lower(), 1))
+    for tens, unit, word in _WORD_NUMBER.findall(text or ""):
+        if word:
+            found.append(float(_WORD_VALUES[word.lower()]))
+        else:
+            found.append(float(_WORD_VALUES[tens.lower()] + (_WORD_VALUES.get(unit.lower(), 1) if unit else 0)))
+    return found
+
+
+def missing_numbers(claim: str, cited: str) -> List[float]:
+    have = numbers_in(cited)
+    return [n for n in numbers_in(claim) if not any(abs(n - h) <= 1e-9 * max(1.0, abs(h)) for h in have)]
+
+
+def dropped_qualifier(claim: str, cited: str) -> Optional[str]:
+    for in_text, in_claim in _QUALIFIERS:
+        found = in_text.search(cited)
+        if found and not in_claim.search(claim):
+            return found.group(0).lower()
+    return None
+
+
+def says_contradicted(reason: str) -> bool:
+    return bool(_CONTRADICTS.search(reason or "")) and not _NOT_CONTRADICT.search(reason or "")
+
+
 def _clean(text: Any) -> str:
     return _TAGS.sub(lambda m: "\u2039" + m.group(1), str(text or "")).translate(_MARKERS)
 
@@ -315,11 +372,10 @@ Citations:
 - Cite only sentences that state the claim.
 
 Map:
-- layout: "comparison" when the answer compares, ranks or lists separate options (best of, X vs Y, top picks); otherwise "flow".
-- groups: 3 to 7 groups that fit this topic, in reading order, with short plain titles. For a comparison, group by option or category.
+- group_order: "ordered" only when the answer describes a process whose stages happen in sequence; otherwise "unordered".
+- groups: 3 to 7 groups that fit this topic, with short plain titles. Ordered groups follow the process in order. For a comparison, group by option or category.
 - steps: the answer's main claims or stages, each in one group, labels under 60 characters. Give every step its citations.
 - step status, judged only from the sentences you cite: supported, partial, contradicted, conflicting (sources disagree; cite both), insufficient.
-- arrows: only for a flow; a comparison has none. Link steps where one leads to the next. basis "stated" only if a source states the link, with a citation that shows it; otherwise "inferred" with no citation. condition: the condition on the link, or null.
 - things_to_know: gaps (something the question needs that no source describes; no citation), caveats (limits a source states; cite it), disputes (sources disagree; cite both). At most 6. They are not steps.
 - Use only what the sources say. Do not add outside knowledge."""
 
@@ -340,10 +396,10 @@ _CITATIONS_SCHEMA = {
 MAP_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["title", "layout", "groups", "steps", "arrows", "things_to_know"],
+    "required": ["title", "group_order", "groups", "steps", "things_to_know"],
     "properties": {
         "title": {"type": "string"},
-        "layout": {"type": "string", "enum": ["flow", "comparison"]},
+        "group_order": {"type": "string", "enum": ["ordered", "unordered"]},
         "groups": {
             "type": "array",
             "items": {
@@ -364,22 +420,6 @@ MAP_SCHEMA = {
                     "group_id": {"type": "string"},
                     "label": {"type": "string"},
                     "status": {"type": "string", "enum": list(STATUSES)},
-                    "citations": _CITATIONS_SCHEMA,
-                },
-            },
-        },
-        "arrows": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["from_step", "to_step", "label", "basis", "condition", "citations"],
-                "properties": {
-                    "from_step": {"type": "string"},
-                    "to_step": {"type": "string"},
-                    "label": {"type": "string"},
-                    "basis": {"type": "string", "enum": ["stated", "inferred"]},
-                    "condition": {"type": ["string", "null"]},
                     "citations": _CITATIONS_SCHEMA,
                 },
             },
@@ -406,9 +446,11 @@ Each <item> has a claim and the text cited for it, copied from web pages. The ci
 
 Judge each claim only from its own cited text, never from outside knowledge or other items:
 - supported: the cited text states the claim.
-- partial: it states part of the claim, or states it only with a condition or a narrower scope.
-- contradicted: it states the opposite.
+- partial: it states part of the claim, or states it only with a condition or a narrower scope. A claim that drops a qualifier the text attaches ("up to", "could", "may", "some", "nearly") or a subgroup the text names (such as "top-performing companies" or "in mice") is at most partial.
+- contradicted: it states the opposite, or a different number, date or amount for the same thing.
 - insufficient: it doesn't state the claim, or is too vague to tell.
+
+If your reason says the text contradicts the claim, the status is contradicted.
 
 Return every item id once, with its status and a one-line reason under 140 characters saying what the text does or doesn't state."""
 
@@ -488,8 +530,10 @@ def resolve_citation(
     }
 
 
-def is_comparison(question: str, layout: Any) -> bool:
-    return layout == "comparison" or bool(_COMPARISON_Q.search(question or ""))
+def group_order(question: str, value: Any) -> str:
+    if value != "ordered" or _COMPARISON_Q.search(question or ""):
+        return "unordered"
+    return "ordered"
 
 
 def resolve(
@@ -545,26 +589,6 @@ def resolve(
         else:
             removed.append({"id": sid, "label": step["label"], "reason": "no_citation"})
 
-    layout = "comparison" if is_comparison(question, raw.get("layout")) else "flow"
-    step_ids = {s["id"] for s in steps}
-    arrows: List[Dict[str, Any]] = []
-    for a in [] if layout == "comparison" else (raw.get("arrows") or [])[:MAX_ARROWS]:
-        src, dst = str(a.get("from_step") or ""), str(a.get("to_step") or "")
-        if src not in step_ids or dst not in step_ids or src == dst:
-            continue
-        quotes = cite(a.get("citations")) if a.get("basis") == "stated" else []
-        arrow = {
-            "from": src,
-            "to": dst,
-            "label": _label(a.get("label")),
-            "basis": "stated" if quotes else "inferred",
-            "condition": _label(a.get("condition")) or None,
-            "quotes": quotes,
-        }
-        if a.get("basis") == "stated" and not quotes:
-            arrow["downgraded_from"] = "stated"
-        arrows.append(arrow)
-
     things: List[Dict[str, Any]] = []
     dropped_things = 0
     for t in (raw.get("things_to_know") or [])[:MAX_THINGS]:
@@ -577,10 +601,9 @@ def resolve(
 
     return {
         "title": _label(raw.get("title")),
-        "layout": layout,
+        "group_order": group_order(question, raw.get("group_order")),
         "groups": groups,
         "steps": steps,
-        "arrows": arrows,
         "things_to_know": things,
         "removed": removed,
         "tally": {
@@ -592,20 +615,8 @@ def resolve(
     }
 
 
-def _arrow_claim(arrow: Dict[str, Any], labels: Dict[str, str]) -> str:
-    claim = f'"{labels[arrow["from"]]}" leads to "{labels[arrow["to"]]}": {arrow["label"]}'
-    return claim + (f" (only if {arrow['condition']})" if arrow.get("condition") else "")
-
-
 def support_items(draft: Dict[str, Any]) -> List[Dict[str, Any]]:
-    labels = {s["id"]: s["label"] for s in draft["steps"]}
-    items = [{"id": f"step:{s['id']}", "claim": s["label"], "quotes": s["quotes"]} for s in draft["steps"]]
-    items += [
-        {"id": f"arrow:{n}", "claim": _arrow_claim(a, labels), "quotes": a["quotes"]}
-        for n, a in enumerate(draft["arrows"])
-        if a["quotes"]
-    ]
-    return items
+    return [{"id": f"step:{s['id']}", "claim": s["label"], "quotes": s["quotes"]} for s in draft["steps"]]
 
 
 def support_messages(items: List[Dict[str, Any]]) -> List[Dict[str, str]]:
@@ -637,45 +648,39 @@ def apply_support(draft: Dict[str, Any], results: Optional[Dict[str, Dict[str, s
             removed.append({"id": s["id"], "label": s["label"], "reason": reason,
                             "check_reason": (check or {}).get("reason")})
             continue
-        two_sources = len({q["source_id"] for q in s["quotes"]}) >= 2
-        status = "conflicting" if s["model_status"] == "conflicting" and two_sources else check["status"]
-        steps.append({**s, "status": status, "reason": check["reason"]})
-
-    kept = {s["id"] for s in steps}
-    arrows: List[Dict[str, Any]] = []
-    for n, a in enumerate(draft["arrows"]):
-        if a["from"] not in kept or a["to"] not in kept:
+        status, reason = check["status"], check["reason"]
+        cited = " ".join(" ".join(x for x in (q.get("heading"), q.get("columns"), q["text"]) if x) for q in s["quotes"])
+        if says_contradicted(reason):
+            status = "contradicted"
+        if status in ("supported", "partial") and missing_numbers(s["label"], cited):
+            removed.append({"id": s["id"], "label": s["label"], "reason": "number_not_in_text",
+                            "check_reason": reason})
             continue
-        arrow = dict(a)
-        if a["basis"] == "stated":
-            check = results.get(f"arrow:{n}")
-            if check and check["status"] in ("supported", "partial"):
-                arrow.update(support=check["status"], reason=check["reason"])
-            else:
-                arrow.update(basis="inferred", quotes=[], downgraded_from="stated",
-                             reason=(check or {}).get("reason") or "check_failed")
-        arrows.append(arrow)
+        qualifier = dropped_qualifier(s["label"], cited) if status == "supported" else None
+        if qualifier:
+            status, reason = "partial", f'The source says "{qualifier}"; the step leaves it out.'
+        two_sources = len({q["source_id"] for q in s["quotes"]}) >= 2
+        if s["model_status"] == "conflicting" and two_sources:
+            status = "conflicting"
+        steps.append({**s, "status": status, "reason": reason})
 
     used_groups = {s["group_id"] for s in steps}
     tally = draft["tally"]
     things = draft["things_to_know"]
     return {
         "title": draft["title"],
-        "layout": draft["layout"],
+        "group_order": draft["group_order"],
         "groups": [g for g in draft["groups"] if g["id"] in used_groups],
         "steps": steps,
-        "arrows": arrows,
         "things_to_know": things,
         "removed_steps": removed,
         "counts": {
             "steps_proposed": tally["steps_proposed"],
             "steps_removed": len(removed),
             "removed_by": {k: sum(1 for r in removed if r["reason"] == k)
-                           for k in ("no_citation", "check_insufficient", "check_failed")},
+                           for k in ("no_citation", "check_insufficient", "number_not_in_text", "check_failed")},
             "steps": len(steps),
             "steps_by_status": {k: sum(1 for s in steps if s["status"] == k) for k in STATUSES},
-            "arrows_stated": sum(1 for a in arrows if a["basis"] == "stated"),
-            "arrows_inferred": sum(1 for a in arrows if a["basis"] == "inferred"),
             "things_to_know": len(things),
             "gaps": sum(1 for t in things if t["kind"] == "gap"),
             "things_dropped": tally["things_dropped"],
@@ -796,6 +801,8 @@ async def build_map(
         },
         "cost_usd": cost,
     }
+    if results is None:
+        raise MapBuildError("support_check_failed", built)
     if checked["counts"]["steps"] < MIN_STEPS:
         raise MapBuildError("too_few_steps", built)
     return built
@@ -817,7 +824,7 @@ async def build_with_timeout(
 def moderation_text(built: Dict[str, Any]) -> str:
     parts = [built.get("title") or ""]
     parts += [g["title"] for g in built.get("groups", [])]
-    for item in built.get("steps", []) + built.get("arrows", []) + built.get("things_to_know", []):
+    for item in built.get("steps", []) + built.get("things_to_know", []):
         parts += [item.get("label") or "", item.get("reason") or ""]
         for q in item.get("quotes", []):
             parts += [q.get("heading") or "", q.get("columns") or "", q["text"]]

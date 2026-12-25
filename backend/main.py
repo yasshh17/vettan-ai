@@ -1601,6 +1601,7 @@ class EvidenceMapRequest(BaseModel):
 
 
 _MAP_FAILED = "Couldn't build the map. You weren't charged."
+_NO_MAP = "Too little of this answer is backed by its sources to make a map. You weren't charged."
 
 
 def _require_evidence_map() -> None:
@@ -1614,11 +1615,14 @@ def _map_refusal(status: int, code: str, message: str) -> HTTPException:
 
 def _map_payload(row: Dict[str, Any]) -> Dict[str, Any]:
     status = row.get("status")
-    return {
+    payload = {
         "status": status,
         "map": row.get("map") if status == "ready" else None,
         "error": row.get("error") if status == "failed" else None,
     }
+    if status == "no_map":
+        payload.update(reason=row.get("error"), message=_NO_MAP)
+    return payload
 
 
 def _question_and_answer(history: List[Dict[str, Any]], message_id: str):
@@ -1666,7 +1670,7 @@ async def build_evidence_map(body: EvidenceMapRequest, user: AuthedUser = Depend
         raise _map_refusal(409, "no_sources_of_its_own", "A follow-up has no sources of its own to map.")
 
     existing = await asyncio.to_thread(db.get_evidence_map, session_id, message_id, user.id)
-    if existing and existing.get("status") == "ready":
+    if existing and existing.get("status") in ("ready", "no_map"):
         return _map_payload(existing)
     if existing and existing.get("status") == "building" and not evidence_map.is_stale(existing):
         raise _map_refusal(409, "in_progress", "This map is already being built.")
@@ -1706,6 +1710,12 @@ async def build_evidence_map(body: EvidenceMapRequest, user: AuthedUser = Depend
             if verdict.flagged:
                 raise evidence_map.MapBuildError("moderation")
         except evidence_map.MapBuildError as e:
+            if e.code == "too_few_steps":
+                await spend_guard.refund(_spend_store, reservation)
+                await asyncio.to_thread(
+                    db.finish_evidence_map, session_id, message_id, user.id, "no_map", None, e.code
+                )
+                return _map_payload({"status": "no_map", "error": e.code})
             logger.warning(f"Evidence map for {message_id[:8]} failed: {e.code}")
             await fail(e.code)
             raise HTTPException(status_code=502, detail=_MAP_FAILED)

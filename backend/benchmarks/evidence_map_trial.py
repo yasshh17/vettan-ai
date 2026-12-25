@@ -73,9 +73,9 @@ async def run(reuse, out):
 
 
 def report(rows, out):
-    header = (f"{'question':<30} {'model':<13} {'run':>3} {'layout':<10} {'proposed':>8} "
+    header = (f"{'question':<30} {'model':<13} {'run':>3} {'groups':<10} {'proposed':>8} "
               f"{'removed nc/ck/fl':>16} {'kept':>4} {'sup':>3} {'par':>3} {'con':>3} {'cnf':>3} "
-              f"{'arrows s/i':>10} {'secs':>5} {'cost':>7}  result")
+              f"{'secs':>5} {'cost':>7}  result")
     print(header)
     print("-" * len(header))
     totals = {}
@@ -95,10 +95,10 @@ def report(rows, out):
         s = c["steps_by_status"]
         r = c["removed_by"]
         secs = b["timing_ms"]["total"] / 1000
-        print(f"{q:<30} {row['model']:<13} {row['run']:>3} {b['layout']:<10} {c['steps_proposed']:>8} "
+        print(f"{q:<30} {row['model']:<13} {row['run']:>3} {b['group_order']:<10} {c['steps_proposed']:>8} "
               f"{r['no_citation']:>8}/{r['check_insufficient']}/{r['check_failed']:<5} {c['steps']:>4} "
               f"{s['supported']:>3} {s['partial']:>3} {s['contradicted']:>3} {s['conflicting']:>3} "
-              f"{c['arrows_stated']:>6}/{c['arrows_inferred']:<3} {secs:>5.1f} {b['cost_usd'] or 0:>7.4f}  "
+              f"{secs:>5.1f} {b['cost_usd'] or 0:>7.4f}  "
               f"{'NO MAP: ' + row['error'] if row['error'] else 'map'}")
         totals.setdefault(row["model"], []).append((secs, b["cost_usd"] or 0, row["error"]))
     print()
@@ -143,26 +143,15 @@ def review(rows, out):
             continue
         sources = {s["id"]: s for s in b["sources"]}
         result = f"no map returned ({row['error']}); the steps that survived are below" if row["error"] else "map returned"
-        lines += [f"Layout: {b['layout']}. Result: {result}.", ""]
+        lines += [f"Groups: {b['group_order']}. Result: {result}.", ""]
         lines += [f"- {s['id']}: [{cell(s['title']) or s['url']}]({s['url']}) ({s['read_as']})" for s in b["sources"]]
         lines += ["", "| # | Item | Status | Reason | Cited text | Source | My verdict |",
                   "|---|---|---|---|---|---|---|"]
         groups = {g["id"]: g["title"] for g in b["groups"]}
-        labels = {s["id"]: s["label"] for s in b["steps"]}
-        n = 0
-        for s in b["steps"]:
-            n += 1
+        for n, s in enumerate(b["steps"], 1):
             text, links = cited(s["quotes"], sources)
             lines.append(f"| {n} | Step: {cell(s['label'])} ({cell(groups.get(s['group_id']))}) | {s['status']} "
                          f"| {cell(s.get('reason'))} | {text} | {links} | |")
-        for a in b["arrows"]:
-            n += 1
-            text, links = cited(a["quotes"], sources)
-            status = f"stated ({a['support']})" if a["basis"] == "stated" else "inferred"
-            claim = f"{cell(labels[a['from']])} \u2192 {cell(labels[a['to']])}: {cell(a['label'])}"
-            if a.get("condition"):
-                claim += f" (if {cell(a['condition'])})"
-            lines.append(f"| {n} | Arrow: {claim} | {status} | {cell(a.get('reason'))} | {text} | {links} | |")
         if b["removed_steps"]:
             lines += ["", "Removed steps (not in the map):", "", "| Step | Why | Check's reason |", "|---|---|---|"]
             lines += [f"| {cell(r['label'])} | {r['reason']} | {cell(r.get('check_reason'))} |" for r in b["removed_steps"]]
