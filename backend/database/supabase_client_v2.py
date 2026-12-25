@@ -36,6 +36,16 @@ def _is_duplicate_key(err: Exception) -> bool:
     return "23505" in text or "duplicate key value" in text
 
 
+def _parse_ts(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 def _build_client(url: str, key: str, access_token: Optional[str] = None) -> Client:
     """With access_token, requests run as that user under RLS; without it, as anon (sees nothing)."""
     if access_token:
@@ -741,6 +751,165 @@ class VettanDatabaseV2:
             traceback.print_exc()
             return False
     
+    def add_message_sources(
+        self,
+        session_id: str,
+        message_id: str,
+        sources: List[Dict[str, Any]],
+        user_id: str
+    ) -> bool:
+        if not self.is_connected or not self.client:
+            return False
+        if not sources:
+            return True
+        if not self.owns_session(session_id, user_id):
+            logger.warning("Refusing to save sources into unowned session %s", session_id[:8])
+            return False
+        rows = [
+            {
+                'message_id': message_id,
+                'session_id': session_id,
+                'position': i,
+                'url': (s.get('url') or '')[:2000],
+                'title': (s.get('title') or '')[:500],
+                'excerpt': (s.get('excerpt') or '')[:20000],
+            }
+            for i, s in enumerate(sources)
+            if s.get('url')
+        ]
+        try:
+            response = self.client.table('message_sources').insert(rows).execute()
+            return len(response.data or []) == len(rows)
+        except Exception as e:
+            logger.warning("Failed to save sources for %s: %s", message_id[:8], type(e).__name__)
+            return False
+
+    def get_message_sources(self, session_id: str, message_id: str, user_id: str) -> List[Dict[str, Any]]:
+        if not self.is_connected or not self.client:
+            return []
+        if not self.owns_session(session_id, user_id):
+            return []
+        try:
+            response = self.client.table('message_sources') \
+                .select('position, url, title, excerpt') \
+                .eq('session_id', session_id) \
+                .eq('message_id', message_id) \
+                .order('position', desc=False) \
+                .execute()
+            return response.data or []
+        except Exception as e:
+            logger.warning("Failed to read sources for %s: %s", message_id[:8], type(e).__name__)
+            return []
+
+    def get_evidence_map(self, session_id: str, message_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+        if not self.is_connected or not self.client:
+            return None
+        if not self.owns_session(session_id, user_id):
+            return None
+        try:
+            response = self.client.table('evidence_maps') \
+                .select('*') \
+                .eq('session_id', session_id) \
+                .eq('message_id', message_id) \
+                .limit(1) \
+                .execute()
+            rows = response.data or []
+            if not rows:
+                return None
+            row = rows[0]
+            if isinstance(row.get('map'), str):
+                row['map'] = json.loads(row['map'])
+            return row
+        except Exception as e:
+            logger.warning("Failed to read evidence map for %s: %s", message_id[:8], type(e).__name__)
+            return None
+
+    def claim_evidence_map(
+        self,
+        session_id: str,
+        message_id: str,
+        user_id: str,
+        model: str,
+        stale_before: datetime
+    ) -> bool:
+        if not self.is_connected or not self.client:
+            return False
+        if not self.owns_session(session_id, user_id):
+            return False
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            existing = self.get_evidence_map(session_id, message_id, user_id)
+            if existing is None:
+                try:
+                    response = self.client.table('evidence_maps').insert({
+                        'message_id': message_id,
+                        'session_id': session_id,
+                        'status': 'building',
+                        'model': model,
+                        'attempts': 1,
+                        'started_at': now,
+                    }).execute()
+                except Exception as e:
+                    if _is_duplicate_key(e):
+                        return False
+                    raise
+                return bool(response.data)
+
+            status = existing.get('status')
+            started = _parse_ts(existing.get('started_at'))
+            if status == 'ready':
+                return False
+            if status == 'building' and started is not None and started > stale_before:
+                return False
+
+            response = self.client.table('evidence_maps').update({
+                'status': 'building',
+                'model': model,
+                'attempts': int(existing.get('attempts') or 0) + 1,
+                'started_at': now,
+                'finished_at': None,
+                'error': None,
+                'map': None,
+            }) \
+                .eq('session_id', session_id) \
+                .eq('message_id', message_id) \
+                .eq('status', status) \
+                .eq('started_at', existing.get('started_at')) \
+                .execute()
+            return bool(response.data)
+        except Exception as e:
+            logger.warning("Failed to claim evidence map for %s: %s", message_id[:8], type(e).__name__)
+            return False
+
+    def finish_evidence_map(
+        self,
+        session_id: str,
+        message_id: str,
+        user_id: str,
+        status: str,
+        map_json: Optional[Dict[str, Any]] = None,
+        error: Optional[str] = None
+    ) -> bool:
+        if not self.is_connected or not self.client:
+            return False
+        if not self.owns_session(session_id, user_id):
+            return False
+        try:
+            response = self.client.table('evidence_maps').update({
+                'status': status,
+                'map': map_json,
+                'error': error,
+                'finished_at': datetime.now(timezone.utc).isoformat(),
+            }) \
+                .eq('session_id', session_id) \
+                .eq('message_id', message_id) \
+                .eq('status', 'building') \
+                .execute()
+            return bool(response.data)
+        except Exception as e:
+            logger.warning("Failed to finish evidence map for %s: %s", message_id[:8], type(e).__name__)
+            return False
+
     def health_check(self) -> bool:
         if not self.is_connected or not self.client:
             return False

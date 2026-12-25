@@ -143,6 +143,38 @@ read is refused.
 | Legal basis | Legitimate interests (accountability for access) |
 | Retention | 1 year |
 
+## Evidence map tables
+
+These hold chat content, not analytics, and the access rule above doesn't apply.
+RLS is on and works like `messages`: a signed-in person can read and write only the
+rows whose chat they own. The backend uses their token, not the service role.
+Nothing is written while `EVIDENCE_MAP_ENABLED` is off.
+
+### `message_sources`
+
+The search results an answer was written from, kept so an evidence map can be built
+later without searching again.
+
+| | |
+|---|---|
+| Fields | `message_id`, `session_id`, `position`, `url`, `title`, `excerpt` (the text the answer model saw, at most 400 words), `created_at` |
+| Personal data | Indirectly: the sources show what the person researched |
+| Legal basis | Contract (providing the evidence map) |
+| Retention | While the chat exists |
+| Deleted | With the message or chat (`on delete cascade`), and so with the account |
+
+### `evidence_maps`
+
+One map per answer, with its build status.
+
+| | |
+|---|---|
+| Fields | `message_id`, `session_id`, `status`, `map` (steps, matched quotes, source URLs and read details), `error` (a short code), `model`, `attempts`, `started_at`, `finished_at` |
+| Personal data | Indirectly, like `message_sources`. Full page text isn't stored, only matched quotes |
+| Legal basis | Contract (providing the evidence map) |
+| Retention | While the chat exists |
+| Deleted | With the message or chat (`on delete cascade`), and so with the account |
+
 ## Access requests
 
 `backend/scripts/export_analytics_subject.py` exports everything held for one
