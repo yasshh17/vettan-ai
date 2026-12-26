@@ -3,7 +3,7 @@
 import axios from "axios"
 import { useCallback, useEffect, useState } from "react"
 import { API_BASE_URL, RateLimitedError, UnauthenticatedError, authGet, authPost } from "@/lib/auth-fetch"
-import type { EvidenceMap, EvidenceMapState, MapResponse } from "./types"
+import type { EvidenceMap, EvidenceMapState, MapResponse, MapStage } from "./types"
 
 export type Phase =
   | "idle"
@@ -35,6 +35,12 @@ export const COPY = {
   offline: "You're offline. The map will be checked again when you're back online.",
 }
 
+const STAGES: Record<MapStage, string> = {
+  reading: "Reading sources",
+  finding: "Finding the steps",
+  checking: "Checking quotes",
+}
+
 export const NEW_SEEN_KEY = "evidenceMapNewSeen"
 export const POLL_MS = 3000
 const POLL_LIMIT_MS = 6 * 60 * 1000
@@ -62,7 +68,7 @@ function fromState(state: EvidenceMapState): MapView {
 function fromResponse(body: MapResponse): MapView {
   if (body.status === "ready" && body.map) return view("ready", "", body.map)
   if (body.status === "no_map") return view("no_map", body.message || COPY.noMap)
-  if (body.status === "building") return view("building")
+  if (body.status === "building") return view("building", (body.stage && STAGES[body.stage]) ?? "")
   if (body.status === "too_many_attempts") return view("too_many_attempts", COPY.tooManyAttempts)
   return view("failed", COPY.failed)
 }
@@ -136,7 +142,7 @@ export function useEvidenceMap(sessionId: string, messageId: string, state: Evid
       }
     }
     setPosting(true)
-    setCurrent(view("building"))
+    setCurrent(view("building", STAGES.reading))
     try {
       setCurrent(fromResponse(await authPost<MapResponse>(MAP_URL, { session_id: sessionId, message_id: messageId })))
     } catch (error) {
@@ -166,20 +172,36 @@ export function useEvidenceMap(sessionId: string, messageId: string, state: Evid
   }, [current.map, fetchMap, setCurrent])
 
   useEffect(() => {
-    if (current.phase !== "building" || posting) return
+    if (current.phase !== "building") return
     const started = Date.now()
+    // Polls can overlap on a slow connection; a reply older than one already used is dropped.
+    let sent = 0
+    let used = 0
+    const isLate = (n: number) => {
+      if (n < used) return true
+      used = n
+      return false
+    }
     const timer = window.setInterval(async () => {
       if (document.hidden) return
+      const n = ++sent
       try {
         const body = await fetchMap()
-        if (body.status !== "building") setCurrent(fromResponse(body))
-        else if (Date.now() - started > POLL_LIMIT_MS) setCurrent(view("failed", COPY.failed))
+        if (isLate(n)) return
+        const running = body.status === "building"
+        // This tab's own request decides how the build ends; until then a poll only reads the stage.
+        if (posting && (!running || lastSeen.get(key)?.phase !== "building")) return
+        if (running && !posting && Date.now() - started > POLL_LIMIT_MS) setCurrent(view("failed", COPY.failed))
+        else setCurrent(fromResponse(body))
       } catch (error) {
-        setCurrent(isNotFound(error) ? view("idle") : fromError(error))
+        if (!posting && !isLate(n)) setCurrent(isNotFound(error) ? view("idle") : fromError(error))
       }
     }, POLL_MS)
-    return () => window.clearInterval(timer)
-  }, [current.phase, posting, fetchMap, setCurrent])
+    return () => {
+      used = Infinity
+      window.clearInterval(timer)
+    }
+  }, [current.phase, posting, key, fetchMap, setCurrent])
 
   const recheck = useCallback(async () => {
     try {

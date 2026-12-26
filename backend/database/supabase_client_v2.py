@@ -950,6 +950,32 @@ class VettanDatabaseV2:
             logger.warning("Failed to finish evidence map for %s: %s", message_id[:8], type(e).__name__)
             return False
 
+    def set_evidence_map_stage(
+        self,
+        session_id: str,
+        message_id: str,
+        user_id: str,
+        stage: str,
+        token: str,
+        writer: Any = None
+    ) -> bool:
+        if not self.is_connected or not self.client:
+            return False
+        if not self.owns_session(session_id, user_id):
+            return False
+        writer = writer or self.client
+        try:
+            response = writer.table('evidence_maps').update({'map': {'stage': stage}}) \
+                .eq('session_id', session_id) \
+                .eq('message_id', message_id) \
+                .eq('status', 'building') \
+                .eq('started_at', token) \
+                .execute()
+            return bool(response.data)
+        except Exception as e:
+            logger.warning("Failed to save map stage for %s: %s", message_id[:8], type(e).__name__)
+            return False
+
     def release_evidence_map(
         self,
         session_id: str,

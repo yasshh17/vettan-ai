@@ -134,6 +134,7 @@ function MapControl({
   }
 
   const { phase, message } = view
+  const building = phase === "checking" || phase === "building"
 
   const seeWhy = () => {
     setNoticeDone(true)
@@ -142,10 +143,10 @@ function MapControl({
   }
 
   const notice =
-    phase === "idle" ? null : phase === "checking" || phase === "building" ? (
+    phase === "idle" ? null : building ? (
       <div data-map-notice aria-hidden="true" className={PILL}>
         <Loader2 className="size-4 shrink-0 animate-spin text-v-violet-300 motion-reduce:animate-none" />
-        Building the map…
+        Building map
       </div>
     ) : phase === "ready" ? (
       <button
@@ -166,22 +167,23 @@ function MapControl({
         Map not built · See why
       </button>
     )
-  const live =
-    phase === "building" ? "Building the map. This usually takes under 30 seconds." : phase === "ready" ? "Map ready." : message
 
   return (
     <div ref={root} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 font-v-sans" data-map-phase={phase}>
-      {(phase === "idle" || phase === "checking") && (
+      {phase === "idle" && (
         <>
-          <button type="button" className={BUTTON} onClick={run} disabled={phase === "checking"} aria-busy={phase === "checking"}>
+          <button type="button" className={BUTTON} onClick={run}>
             <MapIcon />
             Map the evidence
           </button>
-          <span className="text-xs text-v-ink-4">Counts toward your daily limit.</span>
+          <span className="text-[13.5px] text-v-ink-3">Uses 1 extra run</span>
         </>
       )}
-      {phase === "building" && (
-        <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin text-v-violet-300 motion-reduce:animate-none" />
+      {building && (
+        <button type="button" className={`${BUTTON} cursor-default`} aria-busy="true" aria-disabled="true">
+          <span aria-hidden="true" className="size-2 shrink-0 rounded-full border-[1.5px] border-v-violet-300" />
+          Building map
+        </button>
       )}
       {phase === "ready" && (
         <button
@@ -203,9 +205,12 @@ function MapControl({
         role="status"
         aria-live="polite"
         tabIndex={-1}
-        className={live && phase !== "ready" ? "text-[13.5px] leading-snug text-v-ink-body outline-none" : "sr-only"}
+        className={
+          message ? `text-[13.5px] leading-snug outline-none ${building ? "text-v-ink-3" : "text-v-ink-body"}` : "sr-only"
+        }
       >
-        {live}
+        {building && <span className="sr-only">Building map. </span>}
+        {phase === "ready" ? "Map ready." : message}
       </p>
       {RETRY.includes(phase) && (
         <button type="button" className={BUTTON} onClick={run}>

@@ -17,6 +17,7 @@ import { ActiveChatHeader } from "@/components/research/active-chat-header"
 import { AnswerFeedback, type Rating } from "@/components/research/answer-feedback"
 import { MapAction } from "@/components/evidence-map/map-action"
 import { MapChip, useMapPlaceholder } from "@/components/evidence-map/map-chip"
+import { MapIntroCard, useIntroCard } from "@/components/evidence-map/map-intro-card"
 import { useMapsEnabled } from "@/components/evidence-map/use-maps-enabled"
 import { DESKTOP, EvidenceMapView, useMedia } from "@/components/evidence-map/evidence-map-view"
 import type { EvidenceMap, EvidenceMapState } from "@/components/evidence-map/types"
@@ -206,10 +207,14 @@ export default function Home() {
   const [ratings, setRatings] = useState<Record<string, Rating>>({})
   const [showScrollTop, setShowScrollTop] = useState(false)
   const [openMap, setOpenMap] = useState<EvidenceMap | null>(null)
+  const [mapIsExample, setMapIsExample] = useState(false)
+  const [introOpen, closeIntro] = useIntroCard()
+  const chipRef = useRef<HTMLButtonElement>(null)
   const isDesktop = useMedia(DESKTOP)
   const mapTriggerRef = useRef<HTMLElement | null>(null)
-  const handleOpenMap = useCallback((map: EvidenceMap, trigger: HTMLElement | null) => {
+  const handleOpenMap = useCallback((map: EvidenceMap, trigger: HTMLElement | null, example = false) => {
     mapTriggerRef.current = trigger
+    setMapIsExample(example)
     setOpenMap(map)
   }, [])
   const closeMap = useCallback(() => {
@@ -353,16 +358,6 @@ export default function Home() {
     localStorage.setItem("sidebarExpanded", JSON.stringify(expanded))
   }, [])
 
-  useEffect(() => {
-    if (mainContainerRef.current) {
-      if (hasResults || isLoading) {
-        mainContainerRef.current.style.overflow = "auto"
-      } else {
-        mainContainerRef.current.style.overflow = "hidden"
-      }
-    }
-  }, [hasResults, isLoading])
-
   // Auto-scroll only while the reader is at the bottom.
   useEffect(() => {
     if (messages.length === 0 || !isAtBottomRef.current) return
@@ -447,6 +442,8 @@ export default function Home() {
       // showing before the first of any overlapping loads, since none of them replaced it.
       const load = ++sessionLoadRef.current
       restoreChatRef.current ??= { id: currentSessionId, query: activeQuery }
+      // Scrolling the home screen says nothing about where the reader was in a chat.
+      if (!hasResults) isAtBottomRef.current = true
       setIsLoading(true)
       setIsLoadingSession(true)
       setError(null)
@@ -498,6 +495,7 @@ export default function Home() {
       restoreChatRef.current = null
       setMessages([])
       setMapAfter(false)
+      setOpenMap(null)
       setError(null)
       setRefusal(null)
       setCurrentSessionId(null)
@@ -779,12 +777,12 @@ export default function Home() {
           flex-1 relative
           transition-all duration-300 ease-out
           ${isSidebarExpanded ? "lg:ml-64" : "lg:ml-16"}
-          ${hasResults || isLoading ? "overflow-y-auto pb-32" : "overflow-hidden pb-0"}
+          overflow-y-auto ${hasResults || isLoading ? "pb-32" : "pb-0"}
         `}
       >
         {/* Hidden while loading so a submit or history click always shows feedback. */}
         {!hasResults && !isLoading && (
-          <div className="min-h-screen flex flex-col justify-center items-center px-4">
+          <div className="min-h-screen flex flex-col justify-center items-center px-4 py-8">
             <header className="text-center mb-12">
               <h1 className="text-6xl md:text-7xl font-bold mb-5 bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent">
                 Vettan
@@ -857,8 +855,17 @@ export default function Home() {
                 placeholder={mapPlaceholder}
               />
               {mapsEnabled && (
-                <div className="-mt-4">
-                  <MapChip on={mapAfter} onChange={setMapAfter} />
+                <div className="-mt-7 space-y-3">
+                  <MapChip ref={chipRef} on={mapAfter} onChange={setMapAfter} explain={!introOpen} />
+                  {introOpen && (
+                    <MapIntroCard
+                      onExample={(map, trigger) => handleOpenMap(map, trigger, true)}
+                      onClose={() => {
+                        closeIntro()
+                        chipRef.current?.focus()
+                      }}
+                    />
+                  )}
                 </div>
               )}
 
@@ -1010,6 +1017,7 @@ export default function Home() {
         <EvidenceMapView
           map={openMap}
           onClose={closeMap}
+          example={mapIsExample}
           className={isSidebarExpanded ? "lg:left-64" : "lg:left-16"}
         />
       )}

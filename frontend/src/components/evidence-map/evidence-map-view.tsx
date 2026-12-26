@@ -55,9 +55,10 @@ interface EvidenceMapViewProps {
   map: EvidenceMap
   onClose: () => void
   className?: string
+  example?: boolean
 }
 
-export function EvidenceMapView({ map, onClose, className = "" }: EvidenceMapViewProps) {
+export function EvidenceMapView({ map, onClose, className = "", example = false }: EvidenceMapViewProps) {
   const isDesktop = useMedia(DESKTOP)
   const reduceMotion = useMedia("(prefers-reduced-motion: reduce)")
   const [selected, setSelected] = useState<Selection | null>(null)
@@ -114,18 +115,39 @@ export function EvidenceMapView({ map, onClose, className = "" }: EvidenceMapVie
             className="inline-flex h-11 shrink-0 items-center gap-2 rounded-lg border border-v-line-3 bg-v-surface-2 px-3 text-[13.5px] font-medium text-v-ink-1 hover:border-v-line-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-violet-400 lg:h-9"
           >
             <ChevronLeft aria-hidden="true" className="size-4 text-v-violet-300" />
-            Back to answer
+            {example ? "Back" : "Back to answer"}
           </button>
+          {example && (
+            <span className="ml-auto shrink-0 rounded-md border border-v-accent-line-2 px-1.5 text-xs font-medium leading-5 text-v-violet-300 lg:order-last lg:ml-0">
+              Example
+            </span>
+          )}
           <h1
             id="evidence-map-title"
             ref={headingRef}
             tabIndex={-1}
-            className="min-w-0 basis-full text-lg font-semibold leading-tight text-v-ink-1 outline-none [overflow-wrap:anywhere] lg:basis-auto lg:flex-1 lg:text-xl"
+            aria-describedby={example ? "evidence-map-credit" : undefined}
+            className={`min-w-0 basis-full text-lg font-semibold leading-tight text-v-ink-1 outline-none [overflow-wrap:anywhere] lg:basis-auto lg:text-xl ${example ? "" : "lg:flex-1"}`}
           >
             {map.title || "Evidence map"}
           </h1>
         </div>
-        <p className="mt-1.5 text-[13px] text-v-ink-3">{summary(map)}</p>
+        {example && (
+          <p id="evidence-map-credit" className="mt-1.5 text-[13px] leading-normal text-v-ink-body">
+            A published case report, not one of your answers. Text from Kang et al., Frontiers in Veterinary Science
+            (2024),{" "}
+            <a
+              href="https://creativecommons.org/licenses/by/4.0/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="whitespace-nowrap rounded-sm text-v-violet-300 hover:text-v-violet-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-violet-400"
+            >
+              CC BY 4.0
+            </a>
+            .
+          </p>
+        )}
+        <p className={`${example ? "mt-0.5" : "mt-1.5"} text-[13px] text-v-ink-3`}>{summary(map)}</p>
       </header>
 
       <div className="flex min-h-0 flex-1">

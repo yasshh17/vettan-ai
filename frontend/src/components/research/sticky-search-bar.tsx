@@ -416,7 +416,7 @@ export function StickySearchBar({
             border-0 
             focus:ring-0 
             focus:outline-none 
-            placeholder:text-[#666666]
+            placeholder:text-[#8a8a96]
             text-[#E5E5E5]
             disabled:opacity-50
           "

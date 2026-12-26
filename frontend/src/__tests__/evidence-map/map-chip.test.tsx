@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@/lib/supabase/client", () => ({
@@ -27,7 +27,7 @@ const { StickySearchBar } = await import("@/components/research/sticky-search-ba
 function Home() {
   const enabled = useMapsEnabled()
   const [on, setOn] = useState(false)
-  return enabled ? <MapChip on={on} onChange={setOn} /> : <p>no chip</p>
+  return enabled ? <MapChip on={on} onChange={setOn} explain={false} /> : <p>no chip</p>
 }
 
 const chip = () => screen.getByRole("switch", { name: /Evidence map/ })
@@ -96,9 +96,7 @@ describe("Evidence map chip: the switch", () => {
     await screen.findByRole("switch")
     expect(screen.queryByText(CHIP_HINT)).toBeNull()
     fireEvent.click(chip())
-    const hint = screen.getByText(
-      "Best for complex questions. You'll get your answer first, then the map. Counts toward your daily limit."
-    )
+    const hint = screen.getByText("You'll get your answer first, then the map. Uses 1 extra run.")
     expect(chip()).toHaveAttribute("aria-describedby", hint.id)
   })
 
@@ -113,12 +111,89 @@ describe("Evidence map chip: the switch", () => {
   })
 })
 
+describe("Evidence map chip: the explainer", () => {
+  function Chip({ explain = true }: { explain?: boolean }) {
+    const [on, setOn] = useState(false)
+    return <MapChip on={on} onChange={setOn} explain={explain} />
+  }
+  const explainer = () => screen.queryByRole("tooltip")
+  const hover = () => fireEvent.pointerEnter(chip().parentElement!, { pointerType: "mouse" })
+  const tabTo = () => {
+    fireEvent.keyDown(document.body, { key: "Tab" })
+    act(() => chip().focus())
+    fireEvent.keyUp(chip(), { key: "Tab" })
+  }
+
+  it("opens on mouse hover, stays while the pointer is over it, and closes when the pointer leaves", () => {
+    render(<Chip />)
+    expect(explainer()).toBeNull()
+    hover()
+    expect(explainer()).toHaveTextContent("Map the evidence")
+    expect(explainer()).toHaveTextContent("Uses 1 extra run.")
+    expect(chip().parentElement).toContainElement(explainer())
+    fireEvent.pointerLeave(chip().parentElement!, { pointerType: "mouse" })
+    expect(explainer()).toBeNull()
+  })
+
+  it("stays open for a keyboard user when the mouse passes over and leaves", () => {
+    render(<Chip />)
+    tabTo()
+    hover()
+    fireEvent.pointerLeave(chip().parentElement!, { pointerType: "mouse" })
+    expect(explainer()).not.toBeNull()
+  })
+
+  it("opens on keyboard focus, describes the chip, and closes on blur", () => {
+    render(<Chip />)
+    tabTo()
+    expect(explainer()).not.toBeNull()
+    expect(chip()).toHaveAttribute("aria-describedby", explainer()!.id)
+    act(() => chip().blur())
+    expect(explainer()).toBeNull()
+  })
+
+  it("closes with Esc whether it was opened by hover or by focus", () => {
+    render(<Chip />)
+    hover()
+    fireEvent.keyDown(window, { key: "Escape" })
+    expect(explainer()).toBeNull()
+    tabTo()
+    expect(explainer()).not.toBeNull()
+    fireEvent.keyDown(chip(), { key: "Escape" })
+    expect(explainer()).toBeNull()
+    expect(chip()).toHaveFocus()
+  })
+
+  it("stays away while the intro card is showing", () => {
+    render(<Chip explain={false} />)
+    hover()
+    tabTo()
+    expect(explainer()).toBeNull()
+  })
+
+  it("gives way to the hint when the switch is turned on, and doesn't pop back when it's turned off", () => {
+    render(<Chip />)
+    hover()
+    fireEvent.click(chip())
+    expect(explainer()).toBeNull()
+    expect(screen.getByText(CHIP_HINT)).toBeInTheDocument()
+    fireEvent.click(chip())
+    expect(explainer()).toBeNull()
+  })
+
+  it("ignores touch, where a tap turns the switch on", () => {
+    render(<Chip />)
+    fireEvent.pointerEnter(chip().parentElement!, { pointerType: "touch" })
+    expect(explainer()).toBeNull()
+  })
+})
+
 describe("Evidence map chip: each question keeps its own choice", () => {
   function Bar({ onStreamEvent }: { onStreamEvent: (...args: unknown[]) => void }) {
     const [on, setOn] = useState(false)
     return (
       <>
-        <MapChip on={on} onChange={setOn} />
+        <MapChip on={on} onChange={setOn} explain={false} />
         <StickySearchBar
           onResultsUpdate={vi.fn()}
           isLoading={false}

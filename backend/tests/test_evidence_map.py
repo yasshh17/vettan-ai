@@ -16,7 +16,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import asyncio
 import json
 import re
+import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import httpx
@@ -617,6 +619,14 @@ class FakeDB:
             self.fail_finish -= 1
             return False
         row.update(status=status, map=map_json, error=error)
+        return True
+
+    def set_evidence_map_stage(self, session_id, message_id, user_id, stage, token, writer=None):
+        self.writers.append(writer)
+        row = self.maps.get(message_id)
+        if not row or row["status"] != "building" or row["started_at"] != token:
+            return False
+        row["map"] = {"stage": stage}
         return True
 
     def add_message_sources(self, session_id, message_id, sources, user_id):
@@ -1361,6 +1371,62 @@ for label, text, named in (
     status, reason, _ = judged(label, quote_of(text))
     check(f"a dropped restriction is Partial: {label}", status == "partial" and named in reason, f"{status} {reason}")
 
+HERNIA = ("Surgical intervention involved ligation of encircling blood vessels and closure of mesenteric defects. "
+          "Internal hernias belong in the differential diagnosis, particularly in patients with no history of "
+          "previous surgery.")
+quote = quote_of(HERNIA, 1, 2)
+status, reason, _ = judged("Surgery involved ligation of blood vessels and closure of mesenteric defects", quote)
+check("a restriction in a sentence that doesn't support the step leaves it Supported", status == "supported",
+      f"{status} {reason}")
+status, reason, _ = judged("Internal hernias belong in the differential diagnosis", quote)
+check("  ...but still makes the step it belongs to Partial", status == "partial" and "previous surgery" in reason,
+      f"{status} {reason}")
+
+COFFEE = "Coffee was tied to a lower risk of heart disease in people with and without diabetes. Deaths fell too."
+status, reason, _ = judged("Coffee was tied to a lower risk of heart disease and death", quote_of(COFFEE, 1, 2))
+check("\"with and without\" covers everyone, so it isn't a limit", status == "supported", f"{status} {reason}")
+status, reason, _ = judged("Coffee was tied to a lower risk of heart disease and death",
+                           quote_of(COFFEE.replace("with and without", "with"), 1, 2))
+check("  ...a real limit is still named, and stops at the end of its sentence",
+      status == "partial" and 'to "in people with diabetes"' in reason, f"{status} {reason}")
+
+FIRST = "To our knowledge, this is the first case report of a congenital mesenteric defect in a cat."
+status, reason, _ = judged("This is the first documented congenital mesenteric defect in a cat", quote_of(FIRST))
+check("a dropped \"to our knowledge\" is Partial", status == "partial" and "to our knowledge" in reason,
+      f"{status} {reason}")
+status, reason, _ = judged("This is the first known congenital mesenteric defect in a cat", quote_of(FIRST))
+check("  ...and a claim that keeps the hedge stays Supported", status == "supported", f"{status} {reason}")
+
+METFORMIN = ("Metformin lowers blood sugar in patients with type 2 diabetes. "
+             "Metformin also lowers both body weight and blood pressure.")
+status, reason, _ = judged("Metformin lowers blood sugar and body weight", quote_of(METFORMIN, 1, 2))
+check("a limit in the only sentence behind half the step still counts",
+      status == "partial" and "type 2 diabetes" in reason, f"{status} {reason}")
+for where in ("heading", "columns"):
+    quote = {**quote_of("Drug X lowered mortality by 30%."), where: "Outcomes in patients with type 2 diabetes"}
+    status, reason, _ = judged("Drug X lowered mortality by 30%", quote)
+    check(f"  ...and so does one in the quote's {where}", status == "partial", f"{status} {reason}")
+status, reason, _ = judged("Compound A halved tumour growth",
+                           quote_of("All experiments were run in mice. Compound A halved tumour growth.", 1, 2))
+check("an animal-only result is Partial even when a separate sentence says so",
+      status == "partial" and "in mice" in reason, f"{status} {reason}")
+
+for hedge in ("To the best of the authors' knowledge", "To the authors\u2019 knowledge", "As far as we know"):
+    status, reason, _ = judged("This is the first documented mesenteric defect in a cat",
+                               quote_of(f"{hedge}, this is the first case report of a mesenteric defect in a cat."))
+    check(f'"{hedge}" is the same hedge', status == "partial", f"{status} {reason}")
+status, reason, _ = judged("This is the first mesenteric defect in a well-known cat breed",
+                           quote_of("To our knowledge, this is the first mesenteric defect in a well-known cat breed."))
+check("  ...which \"well-known\" doesn't keep", status == "partial", f"{status} {reason}")
+status, reason, _ = judged("The cat made a full recovery after surgery", quote_of(
+    "To our knowledge, this is the first such case, and the cat made a full recovery after surgery."))
+check("  ...and which only limits a claim to be first, only or unreported", status == "supported", f"{status} {reason}")
+
+EXAMPLE = json.loads((Path(__file__).resolve().parents[2] / "frontend/src/content/evidence-map-example.json").read_text())
+stale = [(st["label"], st["status"], now) for st in EXAMPLE["steps"]
+         if (now := em.judge(st["label"], st["quotes"], {"status": "supported", "reason": ""})[0]) != st["status"]]
+check("the example map on the home screen still says what today's rules say", stale == [], str(stale))
+
 LONG = ("Retrieval systems index documents into chunks. Each chunk is embedded as a vector. "
         "The weather was mild that week. A query is embedded the same way at question time. "
         "The nearest chunks by cosine similarity are returned to the generator. "
@@ -1788,6 +1854,92 @@ check("a failed read reads as not saved, not as an answer without sources",
       states_db.evidence_map_states(SESSION, ALICE)[0] is None)
 (main.research_stream, main.handle_followup_stream, main._persist_new_session,
  main._persist_followup, main._cached_session) = saved_stream
+
+
+print("\n[12] A build says which stage it's really at")
+
+reset()
+stages = []
+
+
+async def note_stage(stage):
+    stages.append((stage, calls["extract"], calls["evidence_map"], calls["support_check"]))
+
+
+asyncio.run(em.build_with_timeout("How do RAG systems work?", "RAG retrieves.", list(SOURCES), on_stage=note_stage))
+check("finding comes after the pages are read, checking after the model answers and before the support check",
+      [st[0] for st in stages] == ["finding", "checking"] and stages[0][1] >= 1 and stages[0][2] == 0
+      and stages[1][2:] == (1, 0), str(stages))
+
+reset()
+real_stage, shown = db.set_evidence_map_stage, []
+
+
+def show_stage(*a, **k):
+    shown.append(main._map_payload(db.maps[A_ID]))
+    saved = real_stage(*a, **k)
+    shown.append(main._map_payload(db.maps[A_ID]))
+    return saved
+
+
+db.set_evidence_map_stage = show_stage
+r = post()
+db.set_evidence_map_stage = real_stage
+check("GET names each stage while the build runs, starting at reading",
+      [p.get("stage") for p in shown] == ["reading", "finding", "finding", "checking"], str(shown))
+check("  ...without passing the stage off as a map",
+      len(shown) == 4 and all(p["status"] == "building" and p["map"] is None for p in shown))
+check("  ...and writes it with the server's client", len(db.writers) == 4 and all(w is ADMIN for w in db.writers))
+check("a finished map has no stage", r.status_code == 200 and "stage" not in r.json() and "stage" not in get().json())
+model_mode["mode"] = "raise"
+db.maps.clear()
+post()
+check("  ...nor does a failed one", get().json()["status"] == "failed" and "stage" not in get().json(), get().text[:120])
+
+reset()
+db.maps[A_ID] = {"status": "building", "attempts": 1, "map": {"stage": "checking"},
+                 "started_at": (datetime.now(timezone.utc) - em.STALE_AFTER - timedelta(minutes=1)).isoformat()}
+check("  ...nor a build that died part way", get().json()["status"] == "failed" and "stage" not in get().json(),
+      get().text[:120])
+
+stage_db = sc.VettanDatabaseV2.__new__(sc.VettanDatabaseV2)
+stage_db.client, stage_db.is_connected = FakeClient(), True
+stage_db.owns_session = lambda session_id, user_id: True
+server = FakeClient()
+claimed = stage_db.claim_evidence_map(SESSION, A_ID, ALICE, "m", datetime.now(timezone.utc), writer=server)
+check("a stage is saved on the building row",
+      stage_db.set_evidence_map_stage(SESSION, A_ID, ALICE, "finding", claimed["token"], writer=server)
+      and server.rows[0]["map"] == {"stage": "finding"} and server.rows[0]["status"] == "building", str(server.rows))
+check("  ...but not by an attempt that lost the row",
+      not stage_db.set_evidence_map_stage(SESSION, A_ID, ALICE, "checking", "2026-01-01T00:00:00+00:00", writer=server)
+      and server.rows[0]["map"] == {"stage": "finding"}, str(server.rows))
+stage_db.finish_evidence_map(SESSION, A_ID, ALICE, "ready", {"title": "Done"}, None, claimed["token"], writer=server)
+check("a late stage can't overwrite a finished map",
+      not stage_db.set_evidence_map_stage(SESSION, A_ID, ALICE, "checking", claimed["token"], writer=server)
+      and server.rows[0]["map"] == {"title": "Done"}, str(server.rows))
+server.rows[0].update(status="failed", map={"pages_partial": True})
+stage_db.client.rows = server.rows
+retry = stage_db.claim_evidence_map(SESSION, A_ID, ALICE, "m", datetime.now(timezone.utc), writer=server)
+stage_db.release_evidence_map(SESSION, A_ID, ALICE, retry["token"], retry["row"], writer=server)
+check("  ...nor touch the earlier try a released build put back",
+      not stage_db.set_evidence_map_stage(SESSION, A_ID, ALICE, "checking", retry["token"], writer=server)
+      and server.rows[0]["status"] == "failed" and server.rows[0]["map"] == {"pages_partial": True}, str(server.rows))
+
+reset()
+broken = NS(table=broken_table)
+db.set_evidence_map_stage = lambda *a: stage_db.set_evidence_map_stage(*a[:5], writer=broken)
+r = post()
+db.set_evidence_map_stage = real_stage
+check("a stage that can't be saved doesn't cost the map",
+      r.status_code == 200 and r.json()["status"] == "ready" and store.refunded == [], r.text[:120])
+
+reset()
+main._STAGE_WRITE_TIMEOUT = 0.05
+real_timeout, em.BUILD_TIMEOUT = em.BUILD_TIMEOUT, 0.5
+db.set_evidence_map_stage = lambda *a: time.sleep(0.4)
+r = post()
+db.set_evidence_map_stage, em.BUILD_TIMEOUT = real_stage, real_timeout
+check("  ...nor does one that hangs", r.status_code == 200 and r.json()["status"] == "ready", r.text[:120])
 
 
 print()

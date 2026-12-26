@@ -179,6 +179,8 @@ We use only the storage listed below, all of which the Service needs to work. **
 | \`sb-…-auth-token-code-verifier\` | Cookie (strictly necessary) | Completes sign-up confirmation and password-reset links securely | Until the link is used |
 | \`sidebarExpanded\` | Local storage (functional) | Remembers whether the sidebar is open | Until you clear your browser storage |
 | \`vettan:pendingQuestion\` | Local storage (functional) | Keeps a question you asked on the home page before signing in, so it's ready once you're in | Until it's used or you sign out, and at most 24 hours |
+| \`evidenceMapNewSeen\` | Local storage (functional) | Remembers that you've had an evidence map, so the "New" tag goes away | Until you clear your browser storage |
+| \`evidenceMapIntroClosed\` | Local storage (functional) | Remembers that you closed the evidence map introduction | Until you clear your browser storage |
 | \`vettan:draftQuestion\` | Session storage (functional) | Keeps what you've typed in the home page's question box if the page reloads | Until you clear it, sign out, or close the tab |
 
 Our website fonts are served from our own domain, so loading a page does not send your information to a font provider.
