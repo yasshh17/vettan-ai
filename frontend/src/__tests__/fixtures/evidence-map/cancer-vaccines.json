@@ -1,0 +1,253 @@
+{
+ "version": 2,
+ "built_at": "2026-12-25T19:17:23.917234+00:00",
+ "sources": [
+  {
+   "id": "S1",
+   "url": "https://www.ummhealth.org/health-library/understanding-cancer-vaccines",
+   "title": "Understanding Cancer Vaccines | UMass Memorial Health",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 572
+  },
+  {
+   "id": "S2",
+   "url": "https://healthlibrary.gradyhealth.org/oncology/prevention/understanding-cancer-vaccines?language_content_entity=en",
+   "title": "Understanding Cancer Vaccines | HealthHub",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 610
+  },
+  {
+   "id": "S3",
+   "url": "https://www.800oxygen.com/blog/mrna-cancer-vaccines-2026",
+   "title": "mRNA Cancer Vaccines: 2026 Clinical Trial Results for",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 190
+  },
+  {
+   "id": "S4",
+   "url": "https://onlinelibrary.wiley.com/doi/full/10.1111/ajco.70006",
+   "title": "Personalized Cancer Vaccines in the Clinical Trial Pipeline - Iamukova - 2026 - Asia-Pacific Journal of Clinical Oncology - Wiley Online Library",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 3307
+  },
+  {
+   "id": "S5",
+   "url": "https://www.slideshare.net/slideshow/cancer-vaccines-157531175/157531175",
+   "title": "Cancer vaccines | PPTX",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 3843
+  }
+ ],
+ "title": "Cancer Vaccine Developments",
+ "group_order": "unordered",
+ "groups": [
+  {
+   "id": "g1",
+   "title": "Types of Cancer Vaccines"
+  },
+  {
+   "id": "g2",
+   "title": "Recent Clinical Trial Results"
+  },
+  {
+   "id": "g3",
+   "title": "Specific Vaccine Developments"
+  },
+  {
+   "id": "g5",
+   "title": "Implications for Cancer Treatment"
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "group_id": "g1",
+   "label": "Cancer vaccine types: treatment and preventive",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S1",
+     "sentences": [
+      26,
+      27
+     ],
+     "text": "There are two types of cancer vaccines: Preventive vaccines.",
+     "units": [
+      "There are two types of cancer vaccines:",
+      "Preventive vaccines."
+     ],
+     "heading": "How vaccines work",
+     "columns": null,
+     "narrowed": true
+    }
+   ],
+   "status": "partial",
+   "reason": "Text states two types of cancer vaccines include preventive vaccines but does not mention treatment vaccines."
+  },
+  {
+   "id": "s2",
+   "group_id": "g2",
+   "label": "mRNA-4157 vaccine reduces melanoma recurrence by 49%",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S3",
+     "sentences": [
+      7,
+      7
+     ],
+     "text": "Moderna mRNA-4157 + Keytruda — 49% reduction in melanoma recurrence (Phase 2b)",
+     "units": [
+      "Moderna mRNA-4157 + Keytruda — 49% reduction in melanoma recurrence (Phase 2b)"
+     ],
+     "heading": "Headline Results",
+     "columns": null
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states Moderna mRNA-4157 + Keytruda showed 49% reduction in melanoma recurrence."
+  },
+  {
+   "id": "s3",
+   "group_id": "g2",
+   "label": "BioNTech vaccine shows immune response in pancreatic cancer",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S3",
+     "sentences": [
+      8,
+      8
+     ],
+     "text": "BioNTech autogene cevumeran — durable immune responses in 50% of pancreatic cancer patients",
+     "units": [
+      "BioNTech autogene cevumeran — durable immune responses in 50% of pancreatic cancer patients"
+     ],
+     "heading": "Headline Results",
+     "columns": null
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states BioNTech autogene cevumeran showed durable immune responses in 50% of pancreatic cancer patients."
+  },
+  {
+   "id": "s4",
+   "group_id": "g2",
+   "label": "Personalized neoantigen vaccines elicit strong T-cell responses",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S4",
+     "sentences": [
+      159,
+      160
+     ],
+     "text": "Some trials reported objective responses, such as tumor shrinkage or prolonged progression-free survival, particularly in melanoma, glioblastoma, and urothelial cancer. While no trial demonstrated a universal cure, several showed promising signs of activity, and immune responses persisted in some cases for extended periods.",
+     "units": [
+      "Some trials reported objective responses, such as tumor shrinkage or prolonged progression-free survival, particularly in melanoma, glioblastoma, and urothelial cancer.",
+      "While no trial demonstrated a universal cure, several showed promising signs of activity, and immune responses persisted in some cases for extended periods."
+     ],
+     "heading": "4 Discussion",
+     "columns": null
+    }
+   ],
+   "status": "partial",
+   "reason": "Text mentions immune responses and some objective responses but does not explicitly say 'strong T-cell responses'."
+  },
+  {
+   "id": "s5",
+   "group_id": "g3",
+   "label": "mRNA-4157 vaccine expected FDA approval 2026-2027",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S3",
+     "sentences": [
+      15,
+      16
+     ],
+     "text": "Melanoma vaccine: 2026-2027 anticipated approval. Pancreatic, lung, and renal indications follow.",
+     "units": [
+      "Melanoma vaccine: 2026-2027 anticipated approval.",
+      "Pancreatic, lung, and renal indications follow."
+     ],
+     "heading": "Timeline to FDA Approval",
+     "columns": null
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states melanoma vaccine anticipated FDA approval in 2026-2027."
+  },
+  {
+   "id": "s9",
+   "group_id": "g5",
+   "label": "Personalized vaccines teach immune system to target tumor mutations",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S3",
+     "sentences": [
+      6,
+      6
+     ],
+     "text": "The same mRNA technology that delivered COVID-19 vaccines is now being engineered to teach the immune system to attack a patient's specific tumor mutations.",
+     "units": [
+      "The same mRNA technology that delivered COVID-19 vaccines is now being engineered to teach the immune system to attack a patient's specific tumor mutations."
+     ],
+     "heading": "Personalized Cancer Vaccines Arrive",
+     "columns": null,
+     "narrowed": true
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states mRNA tech is engineered to teach immune system to attack patient's tumor mutations."
+  }
+ ],
+ "things_to_know": [
+  {
+   "label": "NOUS-209 colorectal cancer prevention efficacy",
+   "kind": "gap",
+   "quotes": []
+  }
+ ],
+ "counts": {
+  "steps_proposed": 9,
+  "steps_removed": 3,
+  "removed_by": {
+   "no_citation": 0,
+   "check_insufficient": 3,
+   "number_not_in_text": 0,
+   "check_failed": 0
+  },
+  "steps": 6,
+  "steps_by_status": {
+   "supported": 4,
+   "partial": 2,
+   "contradicted": 0,
+   "conflicting": 0,
+   "insufficient": 0
+  },
+  "things_to_know": 1,
+  "gaps": 1,
+  "things_dropped": 1,
+  "things_removed_by_check": 2,
+  "citations_proposed": 11,
+  "citations_resolved": 10,
+  "citations_narrowed": 3
+ }
+}

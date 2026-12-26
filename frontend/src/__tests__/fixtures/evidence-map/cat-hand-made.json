@@ -1,0 +1,355 @@
+{
+ "version": 2,
+ "built_at": "2026-12-25T19:17:55.055154+00:00",
+ "sources": [
+  {
+   "id": "S1",
+   "url": "https://tierarzt-karlsruhe-durlach.de/en/intestinal-obstruction-in-cats",
+   "title": "Intestinal obstruction in cats - Veterinarian Karlsruhe - Arndt Small Animal Clinic",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 2822
+  },
+  {
+   "id": "S2",
+   "url": "https://www.animalwised.com/intestinal-blockage-in-cats-2882.html",
+   "title": "Intestinal Blockage in Cats - Symptoms and Treatment",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 1880
+  },
+  {
+   "id": "S3",
+   "url": "https://www.greatpetcare.com/cat-health/intestinal-blockage-in-cats",
+   "title": "Intestinal Blockage in Cats: Signs and Treatment | Great Pet Care",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 1446
+  },
+  {
+   "id": "S4",
+   "url": "https://www.sageveterinary.com/blog/intestinal-blockages-in-cats-amp-dogs-what-to-know-amp-what-to-do",
+   "title": "Intestinal Blockages in Cats & Dogs: What to Know — Sage Veterinary Imaging",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 1103
+  },
+  {
+   "id": "S5",
+   "url": "https://www.pdsa.org.uk/pet-help-and-advice/pet-health-hub/conditions/bowel-obstructionintestinal-blockage-in-cats",
+   "title": "Bowel Obstruction/Intestinal Blockage in cats - PDSA",
+   "read_as": "abstract",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 762
+  }
+ ],
+ "title": "Cases and Treatment of Intestinal Blockage Surgery in Cats",
+ "group_order": "unordered",
+ "groups": [
+  {
+   "id": "g1",
+   "title": "Case Examples of Intestinal Blockage Surgery"
+  },
+  {
+   "id": "g2",
+   "title": "Diagnosis of Intestinal Blockage"
+  },
+  {
+   "id": "g3",
+   "title": "Treatment and Surgery Procedures"
+  },
+  {
+   "id": "g4",
+   "title": "Surgical Outcomes and Complications"
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "group_id": "g1",
+   "label": "Surgery for congenital mesenteric defect in a cat",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S1",
+     "sentences": [
+      1,
+      2
+     ],
+     "text": "Intestinal obstruction in cats: A detailed guide Intestinal obstruction in cats, medically known as ileus, is a serious condition.",
+     "units": [
+      "Intestinal obstruction in cats: A detailed guide",
+      "Intestinal obstruction in cats, medically known as ileus, is a serious condition."
+     ],
+     "heading": null,
+     "columns": null
+    },
+    {
+     "source_id": "S1",
+     "sentences": [
+      125,
+      127
+     ],
+     "text": "In many cases, especially if the bowel obstruction is severe or caused by a large foreign object, surgery is necessary. This involves removing the swallowed object or the area causing the blockage. Sometimes, if the obstruction is severely damaged, a section of the intestine must be removed.",
+     "units": [
+      "In many cases, especially if the bowel obstruction is severe or caused by a large foreign object, surgery is necessary.",
+      "This involves removing the swallowed object or the area causing the blockage.",
+      "Sometimes, if the obstruction is severely damaged, a section of the intestine must be removed."
+     ],
+     "heading": "Treatment / Therapy of intestinal obstruction in cats",
+     "columns": null
+    }
+   ],
+   "status": "partial",
+   "reason": "Text states surgery for intestinal obstruction in cats but not specifically for congenital mesenteric defect."
+  },
+  {
+   "id": "s2",
+   "group_id": "g1",
+   "label": "Surgery for wool ingestion causing obstruction",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S1",
+     "sentences": [
+      10,
+      10
+     ],
+     "text": "One of the most common causes of intestinal obstruction in cats is the ingestion of foreign objects.",
+     "units": [
+      "One of the most common causes of intestinal obstruction in cats is the ingestion of foreign objects."
+     ],
+     "heading": "Causes of intestinal obstruction in cats",
+     "columns": null,
+     "narrowed": true
+    }
+   ],
+   "status": "partial",
+   "reason": "Text states foreign object ingestion causes obstruction but does not specify wool ingestion."
+  },
+  {
+   "id": "s3",
+   "group_id": "g2",
+   "label": "Diagnostic methods for intestinal blockage",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S1",
+     "sentences": [
+      73,
+      74
+     ],
+     "text": "This is one of the most common methods for diagnosing a bowel obstruction. An X-ray can help visualize foreign bodies, gas buildup, or other abnormalities in the intestinal tract.",
+     "units": [
+      "This is one of the most common methods for diagnosing a bowel obstruction.",
+      "An X-ray can help visualize foreign bodies, gas buildup, or other abnormalities in the intestinal tract."
+     ],
+     "heading": "Symptoms of intestinal obstruction in cats",
+     "columns": null,
+     "narrowed": true
+    }
+   ],
+   "status": "contradicted",
+   "reason": "Hand-made for tests: the cited text says the opposite."
+  },
+  {
+   "id": "s4",
+   "group_id": "g3",
+   "label": "Treatment options including surgery and supportive care",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S1",
+     "sentences": [
+      113,
+      113
+     ],
+     "text": "Here are the different treatment options for intestinal obstruction in cats:",
+     "units": [
+      "Here are the different treatment options for intestinal obstruction in cats:"
+     ],
+     "heading": "Treatment / Therapy of intestinal obstruction in cats",
+     "columns": null,
+     "narrowed": true
+    },
+    {
+     "source_id": "S2",
+     "sentences": [
+      89,
+      91
+     ],
+     "text": "When attempts to remove the foreign body using an endoscope have not been successful, surgical removal under anesthesia will be carried out. During this process, the veterinarian will locate the blockage and make a small incision in the intestine or stomach to remove it directly. Once the veterinary surgeon has confirmed that all the foreign material has been removed, the incision will be closed with sutures.",
+     "units": [
+      "When attempts to remove the foreign body using an endoscope have not been successful, surgical removal under anesthesia will be carried out.",
+      "During this process, the veterinarian will locate the blockage and make a small incision in the intestine or stomach to remove it directly.",
+      "Once the veterinary surgeon has confirmed that all the foreign material has been removed, the incision will be closed with sutures."
+     ],
+     "heading": "Cat intestinal blockage surgery",
+     "columns": null
+    }
+   ],
+   "status": "conflicting",
+   "reason": "Hand-made for tests: two sources disagree."
+  },
+  {
+   "id": "s6",
+   "group_id": "g4",
+   "label": "Complications from intestinal blockage surgery",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S5",
+     "sentences": [
+      36,
+      38
+     ],
+     "text": "This type of surgery is risky and can lead to complications. A potential complication is an infection inside the abdomen called ‘peritonitis’. Peritonitis is especially common after surgery or if the guts are torn by the blockage.",
+     "units": [
+      "This type of surgery is risky and can lead to complications.",
+      "A potential complication is an infection inside the abdomen called ‘peritonitis’.",
+      "Peritonitis is especially common after surgery or if the guts are torn by the blockage."
+     ],
+     "heading": "Surgery",
+     "columns": null,
+     "narrowed": true
+    },
+    {
+     "source_id": "S3",
+     "sentences": [
+      96,
+      97
+     ],
+     "text": "The most serious potential risk associated with this surgery is that one or more of these incisions could fail, allowing intestinal contents to leak into the cat’s abdomen. This can lead to a condition known as septic peritonitis, which is a life-threatening abdominal infection.",
+     "units": [
+      "The most serious potential risk associated with this surgery is that one or more of these incisions could fail, allowing intestinal contents to leak into the cat’s abdomen.",
+      "This can lead to a condition known as septic peritonitis, which is a life-threatening abdominal infection."
+     ],
+     "heading": "Cat Intestinal Blockage Surgery Success Rate",
+     "columns": null
+    }
+   ],
+   "status": "partial",
+   "reason": "The source says \"could\"; the step leaves it out."
+  }
+ ],
+ "things_to_know": [
+  {
+   "label": "How risky the surgery is",
+   "kind": "dispute",
+   "quotes": [
+    {
+     "source_id": "S5",
+     "sentences": [
+      36,
+      38
+     ],
+     "text": "This type of surgery is risky and can lead to complications. A potential complication is an infection inside the abdomen called ‘peritonitis’. Peritonitis is especially common after surgery or if the guts are torn by the blockage.",
+     "units": [
+      "This type of surgery is risky and can lead to complications.",
+      "A potential complication is an infection inside the abdomen called ‘peritonitis’.",
+      "Peritonitis is especially common after surgery or if the guts are torn by the blockage."
+     ],
+     "heading": "Surgery",
+     "columns": null,
+     "narrowed": true
+    },
+    {
+     "source_id": "S3",
+     "sentences": [
+      96,
+      97
+     ],
+     "text": "The most serious potential risk associated with this surgery is that one or more of these incisions could fail, allowing intestinal contents to leak into the cat’s abdomen. This can lead to a condition known as septic peritonitis, which is a life-threatening abdominal infection.",
+     "units": [
+      "The most serious potential risk associated with this surgery is that one or more of these incisions could fail, allowing intestinal contents to leak into the cat’s abdomen.",
+      "This can lead to a condition known as septic peritonitis, which is a life-threatening abdominal infection."
+     ],
+     "heading": "Cat Intestinal Blockage Surgery Success Rate",
+     "columns": null
+    }
+   ],
+   "sides": [
+    {
+     "claim": "The surgery is risky and can lead to complications",
+     "quotes": [
+      {
+       "source_id": "S5",
+       "sentences": [
+        36,
+        38
+       ],
+       "text": "This type of surgery is risky and can lead to complications. A potential complication is an infection inside the abdomen called ‘peritonitis’. Peritonitis is especially common after surgery or if the guts are torn by the blockage.",
+       "units": [
+        "This type of surgery is risky and can lead to complications.",
+        "A potential complication is an infection inside the abdomen called ‘peritonitis’.",
+        "Peritonitis is especially common after surgery or if the guts are torn by the blockage."
+       ],
+       "heading": "Surgery",
+       "columns": null,
+       "narrowed": true
+      }
+     ]
+    },
+    {
+     "claim": "The most serious risk is that the repair leaks",
+     "quotes": [
+      {
+       "source_id": "S3",
+       "sentences": [
+        96,
+        97
+       ],
+       "text": "The most serious potential risk associated with this surgery is that one or more of these incisions could fail, allowing intestinal contents to leak into the cat’s abdomen. This can lead to a condition known as septic peritonitis, which is a life-threatening abdominal infection.",
+       "units": [
+        "The most serious potential risk associated with this surgery is that one or more of these incisions could fail, allowing intestinal contents to leak into the cat’s abdomen.",
+        "This can lead to a condition known as septic peritonitis, which is a life-threatening abdominal infection."
+       ],
+       "heading": "Cat Intestinal Blockage Surgery Success Rate",
+       "columns": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Long-term outcomes after surgery",
+   "kind": "gap",
+   "quotes": []
+  }
+ ],
+ "counts": {
+  "steps_proposed": 6,
+  "steps_removed": 1,
+  "removed_by": {
+   "no_citation": 0,
+   "check_insufficient": 1,
+   "number_not_in_text": 0,
+   "check_failed": 0
+  },
+  "steps": 5,
+  "steps_by_status": {
+   "supported": 2,
+   "partial": 3,
+   "contradicted": 0,
+   "conflicting": 0,
+   "insufficient": 0
+  },
+  "things_to_know": 0,
+  "gaps": 0,
+  "things_dropped": 0,
+  "things_removed_by_check": 2,
+  "citations_proposed": 14,
+  "citations_resolved": 11,
+  "citations_narrowed": 4
+ }
+}

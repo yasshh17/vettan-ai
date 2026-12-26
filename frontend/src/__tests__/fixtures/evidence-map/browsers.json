@@ -1,0 +1,670 @@
+{
+ "version": 2,
+ "built_at": "2026-12-25T19:15:02.718836+00:00",
+ "sources": [
+  {
+   "id": "S1",
+   "url": "https://www.sigmabrowser.com/blog/ai-browser-your-copilot-for-the-web",
+   "title": "AI Browser: Your Copilot for the Web",
+   "read_as": "excerpt",
+   "page_read": false,
+   "note": "Page couldn't be read; used the search excerpt",
+   "truncated": false,
+   "words": 238
+  },
+  {
+   "id": "S2",
+   "url": "https://www.simular.ai/alternatives/best-ai-browsers",
+   "title": "The 9 Best AI Browsers in 2026, Compared",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 1561
+  },
+  {
+   "id": "S3",
+   "url": "https://techpresso.co/reviews/best-ai-browsers",
+   "title": "Best AI Browsers in 2026 | Techpresso",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 1478
+  },
+  {
+   "id": "S4",
+   "url": "https://aibirdview.com/blog/best-ai-browsers",
+   "title": "Best AI Browsers (2026): 10 Top Picks, Free and Paid",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 2817
+  },
+  {
+   "id": "S5",
+   "url": "https://www.youtube.com/watch?v=M9191AyRKOg",
+   "title": "Best AI Browsers 2026: Comet vs Dia vs Edge vs Brave vs Ace",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 1900
+  }
+ ],
+ "title": "Best AI Browsers in 2026",
+ "group_order": "unordered",
+ "groups": [
+  {
+   "id": "g1",
+   "title": "Overview of Leading AI Browsers"
+  },
+  {
+   "id": "g2",
+   "title": "Key Features of AI Browsers"
+  },
+  {
+   "id": "g3",
+   "title": "Popular AI Browsers"
+  },
+  {
+   "id": "g4",
+   "title": "User Reviews and Experiences"
+  }
+ ],
+ "steps": [
+  {
+   "id": "s1",
+   "group_id": "g1",
+   "label": "Top AI browsers and their target users",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S2",
+     "sentences": [
+      1,
+      2
+     ],
+     "text": "Short answer: The best AI browser for most people in 2026 is Perplexity Comet if you want a dedicated agentic browser, or Chrome with Gemini and Edge with Copilot if you would rather add AI to the browser you already use. Dia is the pick for an assistant-first browser on Mac or Windows, Opera Neon for power users who want several agents for $19.90 a month, and Brave with Leo for privacy.",
+     "units": [
+      "Short answer: The best AI browser for most people in 2026 is Perplexity Comet if you want a dedicated agentic browser, or Chrome with Gemini and Edge with Copilot if you would rather add AI to the browser you already use.",
+      "Dia is the pick for an assistant-first browser on Mac or Windows, Opera Neon for power users who want several agents for $19.90 a month, and Brave with Leo for privacy."
+     ],
+     "heading": null,
+     "columns": null
+    },
+    {
+     "source_id": "S3",
+     "sentences": [
+      6,
+      7
+     ],
+     "text": "The best AI browsers in 2026 are Perplexity Comet for most people since it went free across every platform, ChatGPT Atlas if you want the strongest agent and already live in ChatGPT, Dia for the cleanest reading and writing help, Brave Leo for privacy, and Opera Neon for creators who want generation built in. Pick on which AI assistant you already pay for and how much you trust an agent to act on your behalf.",
+     "units": [
+      "The best AI browsers in 2026 are Perplexity Comet for most people since it went free across every platform, ChatGPT Atlas if you want the strongest agent and already live in ChatGPT, Dia for the cleanest reading and writing help, Brave Leo for privacy, and Opera Neon for creators who want generation built in.",
+      "Pick on which AI assistant you already pay for and how much you trust an agent to act on your behalf."
+     ],
+     "heading": "Best AI Browsers in 2026",
+     "columns": null
+    },
+    {
+     "source_id": "S4",
+     "sentences": [
+      4,
+      4
+     ],
+     "text": "The best AI browsers in 2026: Comet is the best free AI browser for most people, Claude in Chrome is the best AI agent if you want to keep Chrome, Dia is the most polished browser for knowledge work, ChatGPT Atlas is the natural pick for ChatGPT users, Gemini in Chrome is the easiest upgrade for Google users, and Brave Leo is the best choice for privacy.",
+     "units": [
+      "The best AI browsers in 2026: Comet is the best free AI browser for most people, Claude in Chrome is the best AI agent if you want to keep Chrome, Dia is the most polished browser for knowledge work, ChatGPT Atlas is the natural pick for ChatGPT users, Gemini in Chrome is the easiest upgrade for Google users, and Brave Leo is the best choice for privacy."
+     ],
+     "heading": null,
+     "columns": null
+    }
+   ],
+   "status": "partial",
+   "reason": "The source limits this to \"for power users who want several agents\"; the step leaves it out."
+  },
+  {
+   "id": "s2",
+   "group_id": "g2",
+   "label": "Differences between AI and traditional browsers",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S1",
+     "sentences": [
+      1,
+      3
+     ],
+     "text": "| Purpose | Load and display websites | Assist, generate, and automate tasks | | Search | Manual input, link-based results | Conversational search with smart context | | Productivity | Depends on extensions | Built-in tools: chat, summarization, etc. |",
+     "units": [
+      "| Purpose | Load and display websites | Assist, generate, and automate tasks |",
+      "| Search | Manual input, link-based results | Conversational search with smart context |",
+      "| Productivity | Depends on extensions | Built-in tools: chat, summarization, etc. |"
+     ],
+     "heading": "Here’s how today’s leading browsers compare:",
+     "columns": "Feature | Traditional Browser | AI Browser"
+    }
+   ],
+   "status": "supported",
+   "reason": "Text compares AI and traditional browsers on purpose, search, productivity as claimed."
+  },
+  {
+   "id": "s3",
+   "group_id": "g2",
+   "label": "AI browsers offer conversational search and built-in productivity",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S1",
+     "sentences": [
+      2,
+      3
+     ],
+     "text": "| Search | Manual input, link-based results | Conversational search with smart context | | Productivity | Depends on extensions | Built-in tools: chat, summarization, etc. |",
+     "units": [
+      "| Search | Manual input, link-based results | Conversational search with smart context |",
+      "| Productivity | Depends on extensions | Built-in tools: chat, summarization, etc. |"
+     ],
+     "heading": "Here’s how today’s leading browsers compare:",
+     "columns": "Feature | Traditional Browser | AI Browser"
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states AI browsers offer conversational search and built-in productivity tools."
+  },
+  {
+   "id": "s4",
+   "group_id": "g3",
+   "label": "Perplexity Comet is best for most users, free on all platforms",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S2",
+     "sentences": [
+      12,
+      13
+     ],
+     "text": "1,Perplexity Comet,A dedicated agentic browser,Yes,Mac, Windows, iOS, Android,Free download 2,Chrome with Gemini,AI in the browser most people already use,Auto browse (preview),Desktop and mobile,Gemini free; auto browse for Google AI Pro/Ultra (US)",
+     "units": [
+      "1,Perplexity Comet,A dedicated agentic browser,Yes,Mac, Windows, iOS, Android,Free download",
+      "2,Chrome with Gemini,AI in the browser most people already use,Auto browse (preview),Desktop and mobile,Gemini free; auto browse for Google AI Pro/Ultra (US)"
+     ],
+     "heading": null,
+     "columns": "\\# | Browser | Best for | Agent actions | Platforms | Price",
+     "narrowed": true
+    },
+    {
+     "source_id": "S3",
+     "sentences": [
+      24,
+      25
+     ],
+     "text": "Perplexity Comet,Free plan · Pro $17/mo on the annual plan · Max $167/mo on the annual plan · custom-priced plans too,Most people who want an agentic browser ChatGPT Atlas,Free (Agent Mode needs ChatGPT Plus, $20/mo),ChatGPT power users who want the agent to act",
+     "units": [
+      "Perplexity Comet,Free plan · Pro $17/mo on the annual plan · Max $167/mo on the annual plan · custom-priced plans too,Most people who want an agentic browser",
+      "ChatGPT Atlas,Free (Agent Mode needs ChatGPT Plus, $20/mo),ChatGPT power users who want the agent to act"
+     ],
+     "heading": "Everyday reading and writing help",
+     "columns": "Tool | Pricing | Best for",
+     "narrowed": true
+    },
+    {
+     "source_id": "S4",
+     "sentences": [
+      56,
+      58
+     ],
+     "text": "Pricing: free; Perplexity Pro ($20/mo) and Max ($200/mo) add stronger models and higher limits. Platforms: Mac, Windows, Android, with iOS listed on the Comet page. Best for: students, researchers and anyone who reads and compares all day.",
+     "units": [
+      "Pricing: free; Perplexity Pro ($20/mo) and Max ($200/mo) add stronger models and higher limits.",
+      "Platforms: Mac, Windows, Android, with iOS listed on the Comet page.",
+      "Best for: students, researchers and anyone who reads and compares all day."
+     ],
+     "heading": "Full AI browsers",
+     "columns": null,
+     "narrowed": true
+    },
+    {
+     "source_id": "S5",
+     "sentences": [
+      24,
+      26
+     ],
+     "text": "Perplexity Comet: free browser, agent on Pro $20/mo or Max $200/mo. Mac, Windows, iPhone, Android. Best for getting tasks done.",
+     "units": [
+      "Perplexity Comet: free browser, agent on Pro $20/mo or Max $200/mo.",
+      "Mac, Windows, iPhone, Android.",
+      "Best for getting tasks done."
+     ],
+     "heading": "2:23 Perplexity Comet review",
+     "columns": null
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states Perplexity Comet is best for most users, free on all platforms as claimed."
+  },
+  {
+   "id": "s5",
+   "group_id": "g3",
+   "label": "Dia is polished, focused on knowledge work, paid AI features",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S2",
+     "sentences": [
+      32,
+      32
+     ],
+     "text": "Limitations: agent features are US-first and paid; less aggressive as an agent than Comet, which some readers will see as a plus.",
+     "units": [
+      "Limitations: agent features are US-first and paid; less aggressive as an agent than Comet, which some readers will see as a plus."
+     ],
+     "heading": null,
+     "columns": null,
+     "narrowed": true
+    },
+    {
+     "source_id": "S4",
+     "sentences": [
+      65,
+      67
+     ],
+     "text": "Dia's pricing page now lists a free browser with no AI features, Better Answers at $10/mo and Better Days at $100/mo with 20 times more asks. Paid plans began rolling out to most new Mac users on August 17; Windows was not included yet, and existing users keep their free features with at least 30 days' notice before any change. Pros: the most polished work-focused AI browser, strong app connections, ad and tracker blocking, end-to-end encrypted sync.",
+     "units": [
+      "Dia's pricing page now lists a free browser with no AI features, Better Answers at $10/mo and Better Days at $100/mo with 20 times more asks.",
+      "Paid plans began rolling out to most new Mac users on August 17; Windows was not included yet, and existing users keep their free features with at least 30 days' notice before any change.",
+      "Pros: the most polished work-focused AI browser, strong app connections, ad and tracker blocking, end-to-end encrypted sync."
+     ],
+     "heading": "Full AI browsers",
+     "columns": null,
+     "narrowed": true
+    },
+    {
+     "source_id": "S5",
+     "sentences": [
+      27,
+      29
+     ],
+     "text": "Dia: no AI on the free plan for new Mac users, $10 or $100/mo. Mac, Windows. Best for work teams.",
+     "units": [
+      "Dia: no AI on the free plan for new Mac users, $10 or $100/mo.",
+      "Mac, Windows.",
+      "Best for work teams."
+     ],
+     "heading": "2:23 Perplexity Comet review",
+     "columns": null
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states Dia is polished, work-focused, with paid AI features as claimed."
+  },
+  {
+   "id": "s6",
+   "group_id": "g3",
+   "label": "Brave Leo emphasizes privacy, free with optional premium",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S2",
+     "sentences": [
+      18,
+      18
+     ],
+     "text": "7,Brave with Leo,Privacy,Assistant,Mac, Windows, Linux, iOS, Android,Free; Leo Premium",
+     "units": [
+      "7,Brave with Leo,Privacy,Assistant,Mac, Windows, Linux, iOS, Android,Free; Leo Premium"
+     ],
+     "heading": null,
+     "columns": "\\# | Browser | Best for | Agent actions | Platforms | Price"
+    },
+    {
+     "source_id": "S3",
+     "sentences": [
+      70,
+      72
+     ],
+     "text": "Search premium $3/mo · Talk premium $7/mo · Brave VPN $9.99/mo · custom-priced plans tooChecked Dec 18, 2026 on Toolradar Brave Leo pricing page, checked by the Toolradar price tracker on December 18, 2026. Best for: Privacy-conscious users",
+     "units": [
+      "Search premium $3/mo · Talk premium $7/mo · Brave VPN $9.99/mo · custom-priced plans tooChecked Dec 18, 2026 on Toolradar",
+      "Brave Leo pricing page, checked by the Toolradar price tracker on December 18, 2026.",
+      "Best for: Privacy-conscious users"
+     ],
+     "heading": "Pricing",
+     "columns": null,
+     "narrowed": true
+    },
+    {
+     "source_id": "S4",
+     "sentences": [
+      122,
+      123
+     ],
+     "text": "Pricing: free; Leo Premium adds more models and higher limits (our listing records $14.99/mo; check Brave's site). Best for: privacy-minded readers and anyone who wants AI without an account.",
+     "units": [
+      "Pricing: free; Leo Premium adds more models and higher limits (our listing records $14.99/mo; check Brave's site).",
+      "Best for: privacy-minded readers and anyone who wants AI without an account."
+     ],
+     "heading": "AI built into browsers you already use",
+     "columns": null,
+     "narrowed": true
+    },
+    {
+     "source_id": "S5",
+     "sentences": [
+      39,
+      41
+     ],
+     "text": "Brave with Leo: free AI with no account, Leo Premium $14.99/mo. Mac, Windows, Linux, iPhone, Android. Best for privacy.",
+     "units": [
+      "Brave with Leo: free AI with no account, Leo Premium $14.99/mo.",
+      "Mac, Windows, Linux, iPhone, Android.",
+      "Best for privacy."
+     ],
+     "heading": "2:23 Perplexity Comet review",
+     "columns": null
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states Brave Leo emphasizes privacy, free with optional premium as claimed."
+  },
+  {
+   "id": "s7",
+   "group_id": "g3",
+   "label": "Opera Neon targets power users with multi-agent features, subscription",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S2",
+     "sentences": [
+      17,
+      17
+     ],
+     "text": "6,Opera Neon,Power users who want several agents,Yes, multiple agents, MCP and CLI,Desktop,$19.90/month",
+     "units": [
+      "6,Opera Neon,Power users who want several agents,Yes, multiple agents, MCP and CLI,Desktop,$19.90/month"
+     ],
+     "heading": null,
+     "columns": "\\# | Browser | Best for | Agent actions | Platforms | Price"
+    },
+    {
+     "source_id": "S3",
+     "sentences": [
+      84,
+      85
+     ],
+     "text": "Paid subscription, $19.90/mo Read on the Opera Neon pricing page, December 10, 2026.",
+     "units": [
+      "Paid subscription, $19.90/mo",
+      "Read on the Opera Neon pricing page, December 10, 2026."
+     ],
+     "heading": "Pricing",
+     "columns": null,
+     "narrowed": true
+    },
+    {
+     "source_id": "S4",
+     "sentences": [
+      79,
+      79
+     ],
+     "text": "4. Opera Neon: best multi-agent power browser",
+     "units": [
+      "4. Opera Neon: best multi-agent power browser"
+     ],
+     "heading": "Full AI browsers",
+     "columns": null,
+     "narrowed": true
+    },
+    {
+     "source_id": "S5",
+     "sentences": [
+      36,
+      38
+     ],
+     "text": "Opera Neon: limited free chat, full version $19.90/mo. Mac, Windows. Best for tinkerers.",
+     "units": [
+      "Opera Neon: limited free chat, full version $19.90/mo.",
+      "Mac, Windows.",
+      "Best for tinkerers."
+     ],
+     "heading": "2:23 Perplexity Comet review",
+     "columns": null
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states Opera Neon targets power users with multi-agent features, subscription."
+  },
+  {
+   "id": "s8",
+   "group_id": "g3",
+   "label": "Chrome with Gemini and Edge with Copilot integrate AI into existing browsers",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S2",
+     "sentences": [
+      13,
+      15
+     ],
+     "text": "2,Chrome with Gemini,AI in the browser most people already use,Auto browse (preview),Desktop and mobile,Gemini free; auto browse for Google AI Pro/Ultra (US) 3,Simular Box,A browser your AI uses on its own cloud computer,Yes, driven by your AI,Cloud (any device to watch),$5 free credit, then from $19/mo 4,Edge with Copilot,Windows and Microsoft 365 users,Yes, in Edge,Windows, Mac, mobile,Built into Edge; higher limits with Microsoft 365",
+     "units": [
+      "2,Chrome with Gemini,AI in the browser most people already use,Auto browse (preview),Desktop and mobile,Gemini free; auto browse for Google AI Pro/Ultra (US)",
+      "3,Simular Box,A browser your AI uses on its own cloud computer,Yes, driven by your AI,Cloud (any device to watch),$5 free credit, then from $19/mo",
+      "4,Edge with Copilot,Windows and Microsoft 365 users,Yes, in Edge,Windows, Mac, mobile,Built into Edge; higher limits with Microsoft 365"
+     ],
+     "heading": null,
+     "columns": "\\# | Browser | Best for | Agent actions | Platforms | Price"
+    },
+    {
+     "source_id": "S4",
+     "sentences": [
+      105,
+      106
+     ],
+     "text": "Best for: people who live in Chrome, Gmail and Google Docs. 7. Edge with Copilot: best for Microsoft 365 users",
+     "units": [
+      "Best for: people who live in Chrome, Gmail and Google Docs.",
+      "7. Edge with Copilot: best for Microsoft 365 users"
+     ],
+     "heading": "AI built into browsers you already use",
+     "columns": null,
+     "narrowed": true
+    },
+    {
+     "source_id": "S5",
+     "sentences": [
+      30,
+      30
+     ],
+     "text": "Microsoft Edge with Copilot: free AI, agent needs Microsoft 365 Premium (US).",
+     "units": [
+      "Microsoft Edge with Copilot: free AI, agent needs Microsoft 365 Premium (US)."
+     ],
+     "heading": "2:23 Perplexity Comet review",
+     "columns": null,
+     "narrowed": true
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states Chrome with Gemini and Edge with Copilot integrate AI into existing browsers."
+  },
+  {
+   "id": "s9",
+   "group_id": "g4",
+   "label": "User ratings highlight Comet's automation and ChatGPT's manual tasks",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S2",
+     "sentences": [
+      23,
+      25
+     ],
+     "text": "Its assistant answers with Perplexity's cited search, works across your open tabs, and delegates tasks such as \"wrangling inboxes\", ordering groceries, staying on top of finances and planning trips. Key strengths: the most mature standalone agentic browser; on every major platform; free to start. Limitations: switching your main browser is a real change; Brave's security team showed in 2025 how indirect prompt injection could manipulate Comet's assistant, so keep agent tasks away from sensitive accounts.",
+     "units": [
+      "Its assistant answers with Perplexity's cited search, works across your open tabs, and delegates tasks such as \"wrangling inboxes\", ordering groceries, staying on top of finances and planning trips.",
+      "Key strengths: the most mature standalone agentic browser; on every major platform; free to start.",
+      "Limitations: switching your main browser is a real change; Brave's security team showed in 2025 how indirect prompt injection could manipulate Comet's assistant, so keep agent tasks away from sensitive accounts."
+     ],
+     "heading": null,
+     "columns": null
+    }
+   ],
+   "status": "partial",
+   "reason": "The source says \"could\"; the step leaves it out."
+  },
+  {
+   "id": "s10",
+   "group_id": "g4",
+   "label": "Security concerns exist due to prompt injection risks",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S2",
+     "sentences": [
+      25,
+      26
+     ],
+     "text": "Limitations: switching your main browser is a real change; Brave's security team showed in 2025 how indirect prompt injection could manipulate Comet's assistant, so keep agent tasks away from sensitive accounts. Best for: people who want an AI that does things in the browser, not just summarizes.",
+     "units": [
+      "Limitations: switching your main browser is a real change; Brave's security team showed in 2025 how indirect prompt injection could manipulate Comet's assistant, so keep agent tasks away from sensitive accounts.",
+      "Best for: people who want an AI that does things in the browser, not just summarizes."
+     ],
+     "heading": null,
+     "columns": null
+    },
+    {
+     "source_id": "S4",
+     "sentences": [
+      36,
+      37
+     ],
+     "text": "Because the AI reads untrusted web pages while signed in to your accounts, hidden instructions on a page can try to redirect it, a problem called prompt injection. Brave's security team wrote in June 2026 that indirect prompt injection remains a fundamental challenge, and Anthropic's own Claude in Chrome page says its defenses \"aren't foolproof\".",
+     "units": [
+      "Because the AI reads untrusted web pages while signed in to your accounts, hidden instructions on a page can try to redirect it, a problem called prompt injection.",
+      "Brave's security team wrote in June 2026 that indirect prompt injection remains a fundamental challenge, and Anthropic's own Claude in Chrome page says its defenses \"aren't foolproof\"."
+     ],
+     "heading": null,
+     "columns": null
+    }
+   ],
+   "status": "partial",
+   "reason": "The source says \"could\"; the step leaves it out."
+  }
+ ],
+ "things_to_know": [
+  {
+   "label": "Dia's AI features are paid for most new Mac users",
+   "kind": "caveat",
+   "quotes": [
+    {
+     "source_id": "S2",
+     "sentences": [
+      51,
+      52
+     ],
+     "text": "Limitations: more assistant than autonomous agent; no mobile app listed. Best for: people who want an everyday browser with a helpful assistant built in.",
+     "units": [
+      "Limitations: more assistant than autonomous agent; no mobile app listed.",
+      "Best for: people who want an everyday browser with a helpful assistant built in."
+     ],
+     "heading": null,
+     "columns": null
+    },
+    {
+     "source_id": "S4",
+     "sentences": [
+      109,
+      111
+     ],
+     "text": "There is a free tier, and Microsoft says higher limits for agents and complex multi-step tasks require a Microsoft 365 subscription. Pros: built into Windows' default browser, free tier, ties into Microsoft 365. Cons: availability varies by market; free-tier usage limits.",
+     "units": [
+      "There is a free tier, and Microsoft says higher limits for agents and complex multi-step tasks require a Microsoft 365 subscription.",
+      "Pros: built into Windows' default browser, free tier, ties into Microsoft 365.",
+      "Cons: availability varies by market; free-tier usage limits."
+     ],
+     "heading": "AI built into browsers you already use",
+     "columns": null
+    },
+    {
+     "source_id": "S5",
+     "sentences": [
+      109,
+      111
+     ],
+     "text": "Dia is now a work browser, and its AI is paid. Since August 17th, new Mac users get Dia's free plan with no AI at all. You still get tab groups, split view, and an ad blocker, but the Assistant needs better answers at $10 a month or better days at $100.",
+     "units": [
+      "Dia is now a work browser, and its AI is paid.",
+      "Since August 17th, new Mac users get Dia's free plan with no AI at all.",
+      "You still get tab groups, split view, and an ad blocker, but the Assistant needs better answers at $10 a month or better days at $100."
+     ],
+     "heading": "Transcript",
+     "columns": null
+    }
+   ]
+  },
+  {
+   "label": "Brave Leo prioritizes privacy but has fewer agentic features",
+   "kind": "caveat",
+   "quotes": [
+    {
+     "source_id": "S4",
+     "sentences": [
+      121,
+      123
+     ],
+     "text": "Cons: fewer agentic features than Comet or Claude in Chrome. Pricing: free; Leo Premium adds more models and higher limits (our listing records $14.99/mo; check Brave's site). Best for: privacy-minded readers and anyone who wants AI without an account.",
+     "units": [
+      "Cons: fewer agentic features than Comet or Claude in Chrome.",
+      "Pricing: free; Leo Premium adds more models and higher limits (our listing records $14.99/mo; check Brave's site).",
+      "Best for: privacy-minded readers and anyone who wants AI without an account."
+     ],
+     "heading": "AI built into browsers you already use",
+     "columns": null
+    },
+    {
+     "source_id": "S5",
+     "sentences": [
+      143,
+      145
+     ],
+     "text": "Brave's agent is still an early test you have to switch on in settings, and Brave itself warns that this kind of feature has security risks. Leo Premium is $14 .99 a month for better models and higher limits. Best for privacy first, AI second.",
+     "units": [
+      "Brave's agent is still an early test you have to switch on in settings, and Brave itself warns that this kind of feature has security risks.",
+      "Leo Premium is $14 .99 a month for better models and higher limits.",
+      "Best for privacy first, AI second."
+     ],
+     "heading": "Transcript",
+     "columns": null
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "steps_proposed": 10,
+  "steps_removed": 0,
+  "removed_by": {
+   "no_citation": 0,
+   "check_insufficient": 0,
+   "number_not_in_text": 0,
+   "check_failed": 0
+  },
+  "steps": 10,
+  "steps_by_status": {
+   "supported": 7,
+   "partial": 3,
+   "contradicted": 0,
+   "conflicting": 0,
+   "insufficient": 0
+  },
+  "things_to_know": 2,
+  "gaps": 0,
+  "things_dropped": 0,
+  "things_removed_by_check": 3,
+  "citations_proposed": 41,
+  "citations_resolved": 38,
+  "citations_narrowed": 11
+ }
+}

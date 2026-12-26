@@ -8,13 +8,18 @@ import Sidebar from "@/components/layout/sidebar"
 import { VoiceMode } from "@/components/research/voice-mode"
 import { primeVoiceAudio } from "@/lib/voice/voice-browser"
 import { AudioPlayer } from "@/components/research/audio-player"
-import { StickySearchBar } from "@/components/research/sticky-search-bar"
+import { StickySearchBar, type StreamContext } from "@/components/research/sticky-search-bar"
 import { RefusalBanner } from "@/components/research/refusal-banner"
 import { AnswerBody } from "@/components/research/answer-body"
 import { CollapsibleSources } from "@/components/research/collapsible-sources"
 import { StatsPanel } from "@/components/research/stats-panel"
 import { ActiveChatHeader } from "@/components/research/active-chat-header"
 import { AnswerFeedback, type Rating } from "@/components/research/answer-feedback"
+import { MapAction } from "@/components/evidence-map/map-action"
+import { MapChip, useMapPlaceholder } from "@/components/evidence-map/map-chip"
+import { useMapsEnabled } from "@/components/evidence-map/use-maps-enabled"
+import { DESKTOP, EvidenceMapView, useMedia } from "@/components/evidence-map/evidence-map-view"
+import type { EvidenceMap, EvidenceMapState } from "@/components/evidence-map/types"
 import { ChevronUp } from "lucide-react"
 import type { StreamEvent } from "@/lib/research-stream"
 import { authGet, withAuthRedirect } from "@/lib/auth-fetch"
@@ -51,6 +56,9 @@ interface Message {
   // is real but cut short, so it must not be presented the same as a finished report.
   incomplete?: boolean
   incompleteReason?: string
+  evidence_map?: EvidenceMapState
+  autoMap?: boolean
+  cached?: boolean
 }
 
 interface ResearchResult {
@@ -85,7 +93,8 @@ const MessageRow = memo(function MessageRow({
   isStreaming,
   sessionId,
   rating,
-  isFollowup
+  isFollowup,
+  onOpenMap
 }: {
   message: Message
   isLastAssistant: boolean
@@ -94,6 +103,7 @@ const MessageRow = memo(function MessageRow({
   sessionId: string | null
   rating: Rating | null
   isFollowup: boolean
+  onOpenMap: (map: EvidenceMap, trigger: HTMLElement | null) => void
 }) {
   if (message.role === "user") {
     return (
@@ -138,13 +148,23 @@ const MessageRow = memo(function MessageRow({
         </Card>
 
         {!isStreaming && !message.incomplete && (
-          <div className="mt-2 flex justify-end">
-            <AnswerFeedback
+          <div className="mt-2 flex items-start gap-3">
+            <MapAction
               sessionId={sessionId}
               messageId={message.serverId ?? message.id}
-              initialRating={rating}
-              isFollowup={isFollowup}
+              state={message.evidence_map}
+              onOpen={onOpenMap}
+              autoStart={message.autoMap}
+              cached={message.cached}
             />
+            <div className="ml-auto shrink-0">
+              <AnswerFeedback
+                sessionId={sessionId}
+                messageId={message.serverId ?? message.id}
+                initialRating={rating}
+                isFollowup={isFollowup}
+              />
+            </div>
           </div>
         )}
 
@@ -170,6 +190,9 @@ const MessageRow = memo(function MessageRow({
 export default function Home() {
   const [messages, setMessages] = useState<Message[]>([])
   const [isLoading, setIsLoading] = useState(false)
+  const [mapAfter, setMapAfter] = useState(false)
+  const mapsEnabled = useMapsEnabled()
+  const mapPlaceholder = useMapPlaceholder(mapsEnabled && mapAfter)
   // True only while a saved session's messages are being fetched (a plain GET, no research
   // running), so the "Researching..." panel can tell the two apart instead of showing for both.
   const [isLoadingSession, setIsLoadingSession] = useState(false)
@@ -182,6 +205,18 @@ export default function Home() {
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null)
   const [ratings, setRatings] = useState<Record<string, Rating>>({})
   const [showScrollTop, setShowScrollTop] = useState(false)
+  const [openMap, setOpenMap] = useState<EvidenceMap | null>(null)
+  const isDesktop = useMedia(DESKTOP)
+  const mapTriggerRef = useRef<HTMLElement | null>(null)
+  const handleOpenMap = useCallback((map: EvidenceMap, trigger: HTMLElement | null) => {
+    mapTriggerRef.current = trigger
+    setOpenMap(map)
+  }, [])
+  const closeMap = useCallback(() => {
+    setOpenMap(null)
+    requestAnimationFrame(() => mapTriggerRef.current?.focus())
+  }, [])
+  useEffect(() => setOpenMap(null), [currentSessionId])
 
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamStage, setStreamStage] = useState<{ subQueries: string[]; sources: Citation[] }>({
@@ -462,6 +497,7 @@ export default function Home() {
       sessionLoadRef.current++
       restoreChatRef.current = null
       setMessages([])
+      setMapAfter(false)
       setError(null)
       setRefusal(null)
       setCurrentSessionId(null)
@@ -544,9 +580,10 @@ export default function Home() {
   )
 
   const handleStreamEvent = useCallback(
-    (event: StreamEvent, context: { query: string; isFollowUp: boolean }) => {
+    (event: StreamEvent, context: StreamContext) => {
       switch (event.type) {
         case "submitted": {
+          setMapAfter(false)
           ensureStreamTarget(context)
           break
         }
@@ -598,7 +635,10 @@ export default function Home() {
                       serverId: event.assistant_message_id,
                       content: buffered.text || m.content,
                       citations: (event.citations as Citation[]) ?? m.citations,
-                      metadata: event.metadata
+                      metadata: event.metadata,
+                      evidence_map: event.evidence_map,
+                      autoMap: Boolean(context.mapAfter),
+                      cached: Boolean(event.metadata?.from_cache)
                     }
                   : m
               )
@@ -723,14 +763,17 @@ export default function Home() {
       />
       <ConsentPrompt />
 
-      <Sidebar
-        onSelectQuery={handleSelectQuery}
-        isExpanded={isSidebarExpanded}
-        setIsExpanded={updateSidebarExpanded}
-      />
+      <div className="contents" inert={openMap !== null && !isDesktop}>
+        <Sidebar
+          onSelectQuery={handleSelectQuery}
+          isExpanded={isSidebarExpanded}
+          setIsExpanded={updateSidebarExpanded}
+        />
+      </div>
 
       <main
         ref={mainContainerRef}
+        inert={openMap !== null}
         className={`
           main-content
           flex-1 relative
@@ -810,7 +853,14 @@ export default function Home() {
                 restoredQuery={restoredQuery}
                 onRestoreQuery={restoreQuery}
                 onRestoredQueryApplied={handleRestoredQueryApplied}
+                mapAfterAnswer={mapsEnabled && mapAfter}
+                placeholder={mapPlaceholder}
               />
+              {mapsEnabled && (
+                <div className="-mt-4">
+                  <MapChip on={mapAfter} onChange={setMapAfter} />
+                </div>
+              )}
 
               <div className="space-y-3 animate-in fade-in duration-700 delay-500">
                 <p className="text-sm text-neutral-500 text-center">Try asking:</p>
@@ -931,6 +981,7 @@ export default function Home() {
                     sessionId={currentSessionId}
                     rating={ratings[message.serverId ?? message.id] ?? null}
                     isFollowup={index > firstAnswerIndex}
+                    onOpenMap={handleOpenMap}
                   />
                 ))}
                 {refusal && (
@@ -955,8 +1006,17 @@ export default function Home() {
         )}
       </main>
 
+      {openMap && (
+        <EvidenceMapView
+          map={openMap}
+          onClose={closeMap}
+          className={isSidebarExpanded ? "lg:left-64" : "lg:left-16"}
+        />
+      )}
+
       {(hasResults || isLoading) && (
         <div
+          hidden={openMap !== null}
           className={`
             fixed bottom-0 left-0 right-0 z-30
             pb-6
@@ -965,6 +1025,7 @@ export default function Home() {
           `}
         >
           <div className="max-w-[800px] mx-auto px-4">
+            <div id="map-notice" className="flex justify-center" />
             <StickySearchBar
               key={searchBarKey}
               onResultsUpdate={handleResultsUpdate}
