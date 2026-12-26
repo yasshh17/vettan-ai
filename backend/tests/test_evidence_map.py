@@ -241,8 +241,10 @@ check("proposed, removed and kept steps are counted",
 check("status counts add up to the steps", sum(counts["steps_by_status"].values()) == counts["steps"])
 kinds = [(t["kind"], t["label"]) for t in out["things_to_know"]]
 check("a gap needs no citation, a caveat does, a dispute needs two sources",
-      kinds == [("gap", "Chunking: not described"), ("caveat", "Some studies find retrieval can hurt")], str(kinds))
-check("things to know aren't counted as steps", counts["things_to_know"] == 2 and counts["steps"] == 5)
+      kinds == [("gap", "Chunking: not described")], str(kinds))
+check("  ...and a caveat citing a kept step's sentence is counted as a repeat",
+      counts["things_repeating_steps"] == 1, str(counts))
+check("things to know aren't counted as steps", counts["things_to_know"] == 1 and counts["steps"] == 5)
 
 print("\n[3b] Code rules on top of the check: numbers, qualifiers and contradictions")
 
@@ -1014,6 +1016,35 @@ tdraft["pages_complete"] = False
 check("every gap is dropped when a page was unread or cut short",
       all(t["kind"] != "gap" for t in em.apply_support(tdraft, TRESULTS)["things_to_know"]))
 check("  ...and no gap is sent to the check", not any(i["id"].startswith("gap:") for i in em.support_items(tdraft)))
+
+KIDNEY = ("Creatine raises serum creatinine without harming kidney function. "
+          "Labs read high creatinine as a sign of kidney damage. Most kidney studies enrolled healthy young men.")
+KP = [{"id": "S1", "text": KIDNEY}]
+kdraft = em.resolve({
+    "title": "t", "group_order": "unordered", "groups": [{"id": "g", "title": "Kidneys"}],
+    "steps": [{"id": "s", "group_id": "g", "label": "Creatine raises serum creatinine without harming kidneys",
+               "status": "supported", "citations": [c("S1", 1)]}],
+    "things_to_know": [
+        {"label": "Serum creatinine rises but kidneys are fine", "kind": "caveat", "citations": [c("S1", 1)],
+         "sides": []},
+        {"label": "Labs may misread the result", "kind": "caveat", "citations": [c("S1", 1)], "sides": []},
+        {"label": "Creatine raises serum creatinine, though kidneys stay unharmed", "kind": "caveat",
+         "citations": [c("S1", 2)], "sides": []},
+        {"label": "Most kidney studies enrolled healthy young men", "kind": "caveat",
+         "citations": [c("S1", 3)], "sides": []},
+    ],
+}, KP, em.index_pages(KP), "Is creatine safe for kidneys?")
+KRESULTS = {"step:s": ok, "thing:0": ok, "thing:1": ok, "thing:2": ok, "thing:3": ok}
+kout = [t["label"] for t in em.apply_support(kdraft, KRESULTS)["things_to_know"]]
+check("a caveat citing a step's sentence about the same point is dropped",
+      "Serum creatinine rises but kidneys are fine" not in kout, str(kout))
+check("a caveat citing a step's sentence about another point is kept", "Labs may misread the result" in kout, str(kout))
+check("a caveat that says what a step says is dropped",
+      "Creatine raises serum creatinine, though kidneys stay unharmed" not in kout, str(kout))
+check("a caveat that adds something is kept", "Most kidney studies enrolled healthy young men" in kout, str(kout))
+kgone = em.apply_support(kdraft, {**KRESULTS, "step:s": {"status": "insufficient", "reason": "Not stated."}})
+check("a caveat stays when the step it repeats was removed", len(kgone["things_to_know"]) == 4,
+      str([t["label"] for t in kgone["things_to_know"]]))
 
 MENU = "Home\nAbout us\nPricing plans and more\nThe product costs money per month for teams of any size."
 check("a heading followed by short lines can't be cited alone", cite(SYMPTOMS, 1) is None)

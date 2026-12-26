@@ -30,6 +30,8 @@ ATTEMPT_WINDOW = timedelta(hours=24)
 MAP_SLOTS_PER_USER = 1
 MAP_SLOTS_GLOBAL = 3
 GAP_EVIDENCE_UNITS = 6
+REPEAT_OVERLAP = 0.5
+REPEAT_OVERLAP_SAME_QUOTE = 0.25
 
 MAX_WORDS_PER_SOURCE = 8000
 MIN_QUOTE_CHARS = 20
@@ -980,6 +982,20 @@ def _keep_thing(n: int, t: Dict[str, Any], results: Dict[str, Dict[str, str]], p
     return covered is not None and covered["status"] in ("insufficient", "contradicted")
 
 
+def _repeats_step(thing: Dict[str, Any], steps: List[Dict[str, Any]]) -> bool:
+    if thing["kind"] != "caveat":
+        return False
+    words = _content_words(thing["label"])
+    for s in steps:
+        step_words = _content_words(s["label"])
+        overlap = len(words & step_words) / max(1, len(words | step_words))
+        same_quote = any(a["source_id"] == b["source_id"] and a["sentences"][0] <= b["sentences"][1]
+                         and b["sentences"][0] <= a["sentences"][1] for a in thing["quotes"] for b in s["quotes"])
+        if overlap >= REPEAT_OVERLAP or (same_quote and overlap >= REPEAT_OVERLAP_SAME_QUOTE):
+            return True
+    return False
+
+
 def apply_support(draft: Dict[str, Any], results: Optional[Dict[str, Dict[str, str]]]) -> Dict[str, Any]:
     results = results or {}
     removed = list(draft["removed"])
@@ -999,8 +1015,9 @@ def apply_support(draft: Dict[str, Any], results: Optional[Dict[str, Dict[str, s
         steps.append({**s, "status": status, "reason": reason})
 
     pages_complete = draft.get("pages_complete", True)
-    things = [{k: v for k, v in t.items() if k != "evidence"}
-              for n, t in enumerate(draft["things_to_know"]) if _keep_thing(n, t, results, pages_complete)]
+    checked = [{k: v for k, v in t.items() if k != "evidence"}
+               for n, t in enumerate(draft["things_to_know"]) if _keep_thing(n, t, results, pages_complete)]
+    things = [t for t in checked if not _repeats_step(t, steps)]
 
     used_groups = {s["group_id"] for s in steps}
     tally = draft["tally"]
@@ -1021,7 +1038,8 @@ def apply_support(draft: Dict[str, Any], results: Optional[Dict[str, Dict[str, s
             "things_to_know": len(things),
             "gaps": sum(1 for t in things if t["kind"] == "gap"),
             "things_dropped": tally["things_dropped"],
-            "things_removed_by_check": len(draft["things_to_know"]) - len(things),
+            "things_removed_by_check": len(draft["things_to_know"]) - len(checked),
+            "things_repeating_steps": len(checked) - len(things),
             "citations_proposed": tally["citations_proposed"],
             "citations_resolved": tally["citations_resolved"],
             "citations_narrowed": tally["citations_narrowed"],
