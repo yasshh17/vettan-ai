@@ -131,7 +131,8 @@ test("a saved chat still opens at its latest message after the home screen was s
   await page.waitForTimeout(300)
 
   await page.getByText("Long chat").first().click()
-  await expect(page.getByText(/^Message 11\./)).toBeInViewport()
+  // The last thing in the chat: the message text itself scrolls past on the way there.
+  await expect(page.getByRole("button", { name: "Generate Audio" })).toBeInViewport({ ratio: 1 })
 })
 
 test("a map built from the chip names each stage as the backend reaches it", async ({ page }) => {
