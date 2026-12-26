@@ -29,7 +29,7 @@ const { StickySearchBar } = await import("@/components/research/sticky-search-ba
 const QUESTION = "what changed in battery chemistry"
 const CONTEXT = { query: QUESTION, isFollowUp: false }
 
-function submit() {
+function submit(mapAfterAnswer = false) {
   const onStreamEvent = vi.fn()
   const onRestoreQuery = vi.fn()
   const onResultsUpdate = vi.fn()
@@ -41,6 +41,7 @@ function submit() {
       hasResults={false}
       onStreamEvent={onStreamEvent}
       onRestoreQuery={onRestoreQuery}
+      mapAfterAnswer={mapAfterAnswer}
     />
   )
   fireEvent.change(screen.getByLabelText("Enter your research question"), { target: { value: QUESTION } })
@@ -147,6 +148,26 @@ describe("stream failures", () => {
     expect(authPost).toHaveBeenCalledTimes(1)
     expect(authPost.mock.calls[0][0]).toMatch(/\/api\/research$/)
     expect(onRestoreQuery).not.toHaveBeenCalled()
+  })
+
+  it("keeps the chip's map choice on the answer when it falls back", async () => {
+    streamResearch.mockImplementation(async function* () {
+      throw Object.assign(new Error("Stream request failed (404)"), { status: 404, beforeOpen: true })
+    })
+    const evidence_map = { available: true, reason: null, status: null }
+    authPost.mockResolvedValue({
+      output: "fallback answer", session_id: "s-2", citations: [], metadata: {},
+      messages: [
+        { id: "u-1", role: "user", content: QUESTION },
+        { id: "a-1", role: "assistant", content: "fallback answer", evidence_map },
+      ],
+    })
+    const { onResultsUpdate } = submit(true)
+
+    await waitFor(() => expect(onResultsUpdate).toHaveBeenCalled())
+    const messages = onResultsUpdate.mock.calls[0][0].messages
+    expect(messages[1]).toMatchObject({ id: "a-1", evidence_map, autoMap: true })
+    expect(messages[0].autoMap).toBeUndefined()
   })
 
   it("finishes a normal stream without touching /api/research", async () => {

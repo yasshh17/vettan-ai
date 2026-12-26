@@ -1,0 +1,317 @@
+{
+ "version": 2,
+ "built_at": "2026-12-25T19:13:39.225258+00:00",
+ "sources": [
+  {
+   "id": "S1",
+   "url": "https://medium.com@medium.com/@mohamedabu.basith_91257/what-is-rag-explained-like-you-are-five-356ef0c755bf",
+   "title": "Medium",
+   "read_as": "excerpt",
+   "page_read": false,
+   "note": "Page couldn't be read; used the search excerpt",
+   "truncated": false,
+   "words": 74
+  },
+  {
+   "id": "S2",
+   "url": "https://www.saasguru.co/real-world-use-cases-rag",
+   "title": "https://www.saasguru.co/real-world-use-cases-rag/",
+   "read_as": "excerpt",
+   "page_read": false,
+   "note": "Page couldn't be read; used the search excerpt",
+   "truncated": false,
+   "words": 171
+  },
+  {
+   "id": "S3",
+   "url": "https://www.browse-ai.tools/blog/rag-vs-traditional-llms-business-guide-2025",
+   "title": "RAG vs Traditional LLMs: Business Guide 2026",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 1829
+  },
+  {
+   "id": "S4",
+   "url": "https://latenode.com/blog/rag-diagram-guide-visual-architecture-of-retrieval-augmented-generation",
+   "title": "RAG Diagram Guide: Visual Architecture of Retrieval-Augmented Generation - Latenode Blog",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 2774
+  },
+  {
+   "id": "S5",
+   "url": "https://pandromeda.com/ai/what-is-rag-retrieval-augmented-generation-explained",
+   "title": "RAG (Retrieval-Augmented Generation) Explained [2026] | Pandromeda",
+   "read_as": "full_text",
+   "page_read": true,
+   "note": null,
+   "truncated": false,
+   "words": 2589
+  }
+ ],
+ "title": "How RAG Systems Work",
+ "group_order": "ordered",
+ "groups": [
+  {
+   "id": "G1",
+   "title": "Overview of RAG Architecture"
+  },
+  {
+   "id": "G2",
+   "title": "Retrieval Phase"
+  },
+  {
+   "id": "G3",
+   "title": "Generation Phase"
+  },
+  {
+   "id": "G4",
+   "title": "Performance Comparison"
+  },
+  {
+   "id": "G5",
+   "title": "Real-World Applications"
+  }
+ ],
+ "steps": [
+  {
+   "id": "S1",
+   "group_id": "G1",
+   "label": "Core components and data flow in RAG",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S4",
+     "sentences": [
+      11,
+      11
+     ],
+     "text": "This section breaks down the key components of a RAG system and how data flows through each stage, providing clarity on how these systems function and integrate.",
+     "units": [
+      "This section breaks down the key components of a RAG system and how data flows through each stage, providing clarity on how these systems function and integrate."
+     ],
+     "heading": null,
+     "columns": null,
+     "narrowed": true
+    }
+   ],
+   "status": "partial",
+   "reason": "Text states key components and data flow are broken down but does not detail them."
+  },
+  {
+   "id": "S3",
+   "group_id": "G2",
+   "label": "Knowledge base preparation and chunk embedding",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S5",
+     "sentences": [
+      19,
+      20
+     ],
+     "text": "1. Prepare the knowledge base. Source documents — PDFs, wiki pages, support tickets, product manuals — are split into smaller chunks of text. 2. Embed the chunks. An embedding model converts each chunk into a vector: a long list of numbers that represents its meaning. These vectors are stored in a vector database alongside metadata for citations.",
+     "units": [
+      "1. Prepare the knowledge base. Source documents — PDFs, wiki pages, support tickets, product manuals — are split into smaller chunks of text.",
+      "2. Embed the chunks. An embedding model converts each chunk into a vector: a long list of numbers that represents its meaning. These vectors are stored in a vector database alongside metadata for citations."
+     ],
+     "heading": "How the Retrieve-Then-Generate Pipeline Works",
+     "columns": null,
+     "narrowed": true
+    }
+   ],
+   "status": "supported",
+   "reason": "Text describes knowledge base preparation and chunk embedding exactly as claimed."
+  },
+  {
+   "id": "S4",
+   "group_id": "G2",
+   "label": "Semantic similarity search in vector database",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S5",
+     "sentences": [
+      22,
+      22
+     ],
+     "text": "4. Retrieve. The system searches the vector database for the stored chunks whose vectors are mathematically closest to the query's vector — a semantic similarity search rather than a keyword match.",
+     "units": [
+      "4. Retrieve. The system searches the vector database for the stored chunks whose vectors are mathematically closest to the query's vector — a semantic similarity search rather than a keyword match."
+     ],
+     "heading": "How the Retrieve-Then-Generate Pipeline Works",
+     "columns": null
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states semantic similarity search in vector database as claimed."
+  },
+  {
+   "id": "S5",
+   "group_id": "G3",
+   "label": "Prompt augmentation with retrieved chunks",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S5",
+     "sentences": [
+      23,
+      24
+     ],
+     "text": "5. Augment the prompt. The retrieved chunks are inserted into the prompt sent to the LLM, alongside the original question, via prompt engineering. 6. Generate. The LLM writes its answer using both the question and the retrieved context, typically citing or quoting the source material it was given.",
+     "units": [
+      "5. Augment the prompt. The retrieved chunks are inserted into the prompt sent to the LLM, alongside the original question, via prompt engineering.",
+      "6. Generate. The LLM writes its answer using both the question and the retrieved context, typically citing or quoting the source material it was given."
+     ],
+     "heading": "How the Retrieve-Then-Generate Pipeline Works",
+     "columns": null
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states prompt augmentation with retrieved chunks as claimed."
+  },
+  {
+   "id": "S6",
+   "group_id": "G3",
+   "label": "Response generation using augmented prompt",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S5",
+     "sentences": [
+      24,
+      24
+     ],
+     "text": "6. Generate. The LLM writes its answer using both the question and the retrieved context, typically citing or quoting the source material it was given.",
+     "units": [
+      "6. Generate. The LLM writes its answer using both the question and the retrieved context, typically citing or quoting the source material it was given."
+     ],
+     "heading": "How the Retrieve-Then-Generate Pipeline Works",
+     "columns": null
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states response generation using augmented prompt as claimed."
+  },
+  {
+   "id": "S7",
+   "group_id": "G4",
+   "label": "RAG improves accuracy and factual correctness",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S3",
+     "sentences": [
+      79,
+      80
+     ],
+     "text": "RAG Systems: 85-95% accuracy when relevant context is retrieved Traditional LLMs: 70-85% accuracy for knowledge within training data",
+     "units": [
+      "RAG Systems: 85-95% accuracy when relevant context is retrieved",
+      "Traditional LLMs: 70-85% accuracy for knowledge within training data"
+     ],
+     "heading": "Accuracy and Factual Correctness",
+     "columns": null
+    }
+   ],
+   "status": "supported",
+   "reason": "Text states RAG improves accuracy with specific accuracy ranges."
+  },
+  {
+   "id": "S9",
+   "group_id": "G5",
+   "label": "Applications in healthcare, banking, e-commerce, support",
+   "model_status": "supported",
+   "quotes": [
+    {
+     "source_id": "S1",
+     "sentences": [
+      1,
+      3
+     ],
+     "text": "- Healthcare systems retrieving patient records and medical guidelines - Banking assistants are checking updated compliance and policy documents - E-commerce chatbots accessing live inventory and product information",
+     "units": [
+      "- Healthcare systems retrieving patient records and medical guidelines",
+      "- Banking assistants are checking updated compliance and policy documents",
+      "- E-commerce chatbots accessing live inventory and product information"
+     ],
+     "heading": "Real-World Use Cases of RAG",
+     "columns": null,
+     "narrowed": true
+    }
+   ],
+   "status": "supported",
+   "reason": "Text lists applications in healthcare, banking, e-commerce, support as claimed."
+  }
+ ],
+ "things_to_know": [
+  {
+   "label": "RAG reduces but does not eliminate hallucinations",
+   "kind": "caveat",
+   "quotes": [
+    {
+     "source_id": "S5",
+     "sentences": [
+      41,
+      42
+     ],
+     "text": "RAG reduces hallucination; it doesn't eliminate it. Wikipedia's entry notes that a model can still misinterpret retrieved content or state something confidently without fully respecting the context it was given — bad retrieval (wrong or irrelevant chunks) or bad synthesis (misreading correct chunks) can both still produce wrong answers.",
+     "units": [
+      "RAG reduces hallucination; it doesn't eliminate it.",
+      "Wikipedia's entry notes that a model can still misinterpret retrieved content or state something confidently without fully respecting the context it was given — bad retrieval (wrong or irrelevant chunks) or bad synthesis (misreading correct chunks) can both still produce wrong answers."
+     ],
+     "heading": "Why RAG Reduces Hallucination",
+     "columns": null
+    }
+   ]
+  },
+  {
+   "label": "RAG requires ongoing data management and maintenance",
+   "kind": "caveat",
+   "quotes": [
+    {
+     "source_id": "S3",
+     "sentences": [
+      87,
+      87
+     ],
+     "text": "Maintenance: RAG systems need ongoing data management and system monitoring",
+     "units": [
+      "Maintenance: RAG systems need ongoing data management and system monitoring"
+     ],
+     "heading": "Implementation Complexity",
+     "columns": null
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "steps_proposed": 10,
+  "steps_removed": 3,
+  "removed_by": {
+   "no_citation": 3,
+   "check_insufficient": 0,
+   "number_not_in_text": 0,
+   "check_failed": 0
+  },
+  "steps": 7,
+  "steps_by_status": {
+   "supported": 6,
+   "partial": 1,
+   "contradicted": 0,
+   "conflicting": 0,
+   "insufficient": 0
+  },
+  "things_to_know": 2,
+  "gaps": 0,
+  "things_dropped": 0,
+  "things_removed_by_check": 1,
+  "citations_proposed": 13,
+  "citations_resolved": 10,
+  "citations_narrowed": 3
+ }
+}

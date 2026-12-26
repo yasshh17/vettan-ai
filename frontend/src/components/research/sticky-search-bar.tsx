@@ -24,6 +24,12 @@ declare global {
   }
 }
 
+export interface StreamContext {
+  query: string
+  isFollowUp: boolean
+  mapAfter?: boolean
+}
+
 interface StickySearchBarProps {
   onResultsUpdate: (result: any) => void
   isLoading: boolean
@@ -31,7 +37,9 @@ interface StickySearchBarProps {
   hasResults: boolean
   onVoiceModeToggle?: () => void
   currentSessionId?: string | null
-  onStreamEvent?: (event: StreamEvent, context: { query: string; isFollowUp: boolean }) => void
+  onStreamEvent?: (event: StreamEvent, context: StreamContext) => void
+  mapAfterAnswer?: boolean
+  placeholder?: string
   /** Owned by the page: this component unmounts mid-stream (hero bar swaps to docked). */
   abortRef?: React.MutableRefObject<AbortController | null>
   /**
@@ -64,7 +72,9 @@ export function StickySearchBar({
   pendingQueryRef,
   restoredQuery,
   onRestoreQuery,
-  onRestoredQueryApplied
+  onRestoredQueryApplied,
+  mapAfterAnswer = false,
+  placeholder
 }: StickySearchBarProps) {
   const { toast } = useToast()
   // Read only; clearing here would break under StrictMode's double-invoked initializer.
@@ -184,7 +194,11 @@ export function StickySearchBar({
       source: sourceRef.current,
       ...(isFollowUp ? { session_id: currentSessionId!, is_followup: true } : {})
     }
-    const context = { query: submitted, isFollowUp }
+    const context: StreamContext = {
+      query: submitted,
+      isFollowUp,
+      ...(mapAfterAnswer && !isFollowUp ? { mapAfter: true } : {})
+    }
 
     setIsLoading(true)
     setQuery("")
@@ -266,13 +280,17 @@ export function StickySearchBar({
    */
   const runWithoutStreaming = async (
     payload: Record<string, any>,
-    context: { query: string; isFollowUp: boolean },
+    context: StreamContext,
     streamError: unknown,
     signal?: AbortSignal
   ) => {
     try {
       const data = await authPost<any>(`${API_URL}/api/research`, payload, { signal })
       if (context.isFollowUp) data.session_id = currentSessionId
+      if (context.mapAfter && Array.isArray(data.messages)) {
+        const answer = [...data.messages].reverse().find((m: any) => m.role === "assistant")
+        if (answer) answer.autoMap = true
+      }
       onStreamEvent?.({ type: "token", text: data.output }, context)
       onStreamEvent?.(
         {
@@ -387,7 +405,7 @@ export function StickySearchBar({
           onKeyDown={handleKeyDown}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
-          placeholder={hasResults ? "Ask a follow-up question..." : "Ask anything..."}
+          placeholder={placeholder ?? (hasResults ? "Ask a follow-up question..." : "Ask anything...")}
           disabled={isLoading}
           aria-label="Enter your research question"
           className="

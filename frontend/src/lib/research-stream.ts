@@ -1,3 +1,4 @@
+import type { EvidenceMapState } from "@/components/evidence-map/types"
 import { authFetch } from "@/lib/auth-fetch"
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
@@ -32,6 +33,7 @@ export type StreamEvent =
       user_created_at?: string
       assistant_message_id?: string
       assistant_created_at?: string
+      evidence_map?: EvidenceMapState
     }
   | { type: "error"; message: string }
   /** Refused by moderation: drop anything streamed so far. */
