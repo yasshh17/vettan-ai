@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { EvidenceMapView } from "@/components/evidence-map/evidence-map-view"
 import type { EvidenceMap } from "@/components/evidence-map/types"
@@ -415,5 +415,19 @@ describe("EvidenceMapView on phones", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("returns focus to the picked step when the sheet closes", async () => {
+    show(rag)
+    const step = stepButton("Core components and data flow in RAG")
+    fireEvent.click(step)
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(step).toHaveFocus()
+
+    fireEvent.click(step)
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(step).toHaveFocus()
   })
 })

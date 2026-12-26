@@ -203,6 +203,10 @@ export function EvidenceMapView({ map, onClose, className = "" }: EvidenceMapVie
             <DialogPrimitive.Content
               aria-describedby={undefined}
               onInteractOutside={(e) => e.preventDefault()}
+              onCloseAutoFocus={(e) => {
+                e.preventDefault()
+                pickedRef.current?.focus()
+              }}
               className="fixed inset-x-0 bottom-0 z-[70] max-h-[60vh] overflow-y-auto rounded-t-v-panel border-t border-v-line-3 bg-v-sheet px-4 pb-6 pt-2 shadow-v-panel outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom motion-reduce:animate-none"
             >
               <span aria-hidden="true" className="mx-auto mb-2 block h-1 w-9 rounded-full bg-v-line-hover" />
