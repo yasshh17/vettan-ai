@@ -735,6 +735,13 @@ def resolve_citation(
     span = units[first - 1:last]
     if len({u["block"] for u in span}) > 1:
         return None
+    pieces = [_WHITESPACE.sub(" ", texts[source_id][u["start"]:u["end"]]).strip() for u in span]
+    while len(pieces) > 1 and pieces[-1].endswith(":"):
+        pieces.pop()
+        span.pop()
+        last -= 1
+    if all(p.endswith(("?", ":")) for p in pieces):
+        return None
     text = _WHITESPACE.sub(" ", texts[source_id][span[0]["start"]:span[-1]["end"]]).strip()
     if not _WORD.search(text):
         return None
@@ -746,7 +753,7 @@ def resolve_citation(
         "source_id": source_id,
         "sentences": [first, last],
         "text": text,
-        "units": [_WHITESPACE.sub(" ", texts[source_id][u["start"]:u["end"]]).strip() for u in span],
+        "units": pieces,
         "heading": span[0]["heading"],
         "columns": span[0]["columns"],
         **({"narrowed": True} if narrowed else {}),

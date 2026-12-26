@@ -164,6 +164,16 @@ check("a short list item is kept with its heading",
       item and item["text"] == "- Tab search" and item["heading"] == "Key features:", str(item))
 check("a heading on its own can't be cited", all(t not in ("Brave", "Pricing", "# Best AI browsers")
                                                 for _, t in units(TABLE)))
+QA = "Does creatine cause hair loss? No study has shown that creatine causes hair loss in people."
+check("a question on its own isn't evidence", cite(QA, 1) is None)
+check("a question cited with its answer is kept", (cite(QA, 1, 2) or {}).get("text") == QA)
+LEAD = ("Creatine is well tolerated at 3-5 g a day in healthy adults. "
+        "The evidence consistently demonstrates: No adverse effects on:\n- Kidney function\n- Liver function")
+lead = cite(LEAD, 1, 2)
+check("a quote that ends on a lead-in to a list drops the lead-in",
+      lead and lead["text"] == "Creatine is well tolerated at 3-5 g a day in healthy adults."
+      and lead["sentences"] == [1, 1] and len(lead["units"]) == 1, str(lead))
+check("a lead-in on its own isn't evidence", cite(LEAD, 2) is None)
 
 
 print("\n[3] The support check sets each status and removes what isn't backed")
