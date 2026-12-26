@@ -5,7 +5,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 import httpx
@@ -101,6 +101,11 @@ _QUALIFIERS = [
      re.compile(r"(?i:\b(?:could|might|possibl\w*|potential\w*)\b)|\bmay\b")),
     (re.compile(r"\b(?:nearly|almost|roughly|approximately)\b", re.IGNORECASE),
      re.compile(r"\b(?:nearly|almost|roughly|approximately|about|around|close to)\b", re.IGNORECASE)),
+    # Limits only a claim to be the first or only one, so any other step passes.
+    (re.compile(r"\bto (?:the best of )?(?:our|the authors?['\u2019]?s?) knowledge\b|\bas far as we (?:know|are aware)\b",
+                re.IGNORECASE),
+     re.compile(r"\bknowledge\b|(?<!well[- ])\bknown\b|\bas far as\b"
+                r"|^(?!.*\b(?:first|only|no|not|none|never|unreported|undocumented|unique|novel)\b)", re.IGNORECASE)),
 ]
 _SOME = re.compile(r"\b(?:some\b(?!\s+(?:time|day|point|while)\b)|certain\b(?!\s+(?:that|to|of|whether|if|about)\b)"
                    r"|several\b|a few\b)", re.IGNORECASE)
@@ -111,6 +116,7 @@ _RESTRICTION = re.compile(
     + r"\s+(with|without|who|aged|over|under|older|younger)\b",
     re.IGNORECASE,
 )
+_EITHER_WAY = re.compile(r"\s+(?:and|or)\s+with(?:out)?\b", re.IGNORECASE)
 _MODEL_RESTRICTION = re.compile(r"\bin\s+(mice|rats|animals|animal models?|cells|cell lines?|vitro)\b", re.IGNORECASE)
 _MODEL_WORDS = {
     "mice": {"mouse", "mice", "murine", "rodent", "rodents", "animal", "animals", "preclinical"},
@@ -424,6 +430,21 @@ def supporting_text(claim: str, quotes: List[Dict[str, Any]]) -> str:
     return " ".join(kept)
 
 
+def limiting_text(claim: str, quotes: List[Dict[str, Any]]) -> str:
+    """The supporting sentences, any other that alone backs a word of the claim, and their headings."""
+    def has(text: str, word: str) -> bool:
+        return any(same_word(word, w) for w in _TOKEN.findall(text.lower()))
+
+    supporting = supporting_text(claim, quotes)
+    unbacked = [w for w in _content_words(claim) if not has(supporting, w)]
+    kept: List[str] = []
+    for q in quotes:
+        units = [u for u in (q.get("units") or [q["text"]]) if u in supporting or any(has(u, w) for w in unbacked)]
+        if units:
+            kept += [x for x in (q.get("heading"), q.get("columns")) if x] + units
+    return " ".join(kept)
+
+
 def dropped_some(claim: str, supporting: str) -> Optional[str]:
     found = _SOME.search(supporting or "")
     if found and not _SOME.search(claim or ""):
@@ -470,10 +491,13 @@ def _kept(word: str, claim_words: List[str]) -> bool:
     return any(same_word(word, w) for w in claim_words)
 
 
-def dropped_subgroup(claim: str, cited: str) -> Optional[str]:
+def dropped_subgroup(claim: str, limiting: str, cited: str) -> Optional[str]:
     claim_words = _TOKEN.findall((claim or "").lower())
-    for m in _RESTRICTION.finditer(cited or ""):
-        words, negated = _restriction_words(_TOKEN.findall(cited[m.end():].lower())[:10])
+    for m in _RESTRICTION.finditer(limiting):
+        following = re.split(r"[.!?]\s", limiting[m.end():], maxsplit=1)[0]
+        if _EITHER_WAY.match(following):
+            continue
+        words, negated = _restriction_words(_TOKEN.findall(following.lower())[:10])
         if not words or words[0] in _TREATMENT:
             continue
         negated = negated or m.group(1).lower() == "without"
@@ -483,9 +507,10 @@ def dropped_subgroup(claim: str, cited: str) -> Optional[str]:
             continue
         end = m.end()
         for w in words:
-            end = cited.lower().find(w, end) + len(w)
-        return _WHITESPACE.sub(" ", cited[m.start():end])
-    for m in _MODEL_RESTRICTION.finditer(cited or ""):
+            end = limiting.lower().find(w, end) + len(w)
+        return _WHITESPACE.sub(" ", limiting[m.start():end])
+    # Read from every cited sentence: an animal or lab result must never pass for a human one.
+    for m in _MODEL_RESTRICTION.finditer(cited):
         word = m.group(1).lower()
         group = next(v for k, v in _MODEL_WORDS.items() if word.startswith(k))
         if not group & set(claim_words):
@@ -951,7 +976,7 @@ def judge(label: str, quotes: List[Dict[str, Any]], check: Dict[str, str],
         qualifier = dropped_qualifier(label, supporting) or dropped_some(label, supporting)
         if qualifier:
             return "partial", f'The source says "{qualifier}"; the step leaves it out.', None
-        subgroup = dropped_subgroup(label, cited)
+        subgroup = dropped_subgroup(label, limiting_text(label, quotes), cited)
         if subgroup:
             return "partial", f'The source limits this to "{subgroup}"; the step leaves it out.', None
     return status, reason, None
@@ -1128,6 +1153,7 @@ async def build_map(
     sources: List[Dict[str, Any]],
     model: Optional[str] = None,
     pages: Optional[List[Dict[str, Any]]] = None,
+    on_stage: Optional[Callable[[str], Awaitable[Any]]] = None,
 ) -> Dict[str, Any]:
     model = model or MODEL
     if not sources and not pages:
@@ -1141,11 +1167,15 @@ async def build_map(
     if not any(p["page_read"] for p in pages):
         raise MapBuildError("pages_unavailable")
 
+    if on_stage:
+        await on_stage("finding")
     index = index_pages(pages)
     raw, map_usage = await _structured(model, build_messages(question, answer, pages, index),
                                        "evidence_map", MAP_SCHEMA, 6000)
     model_done = time.perf_counter()
 
+    if on_stage:
+        await on_stage("checking")
     draft = resolve(raw, pages, index, question)
     draft["pages_complete"] = all(p["page_read"] and not p["truncated"] and p["read_as"] == "full_text" for p in pages)
     for t in draft["things_to_know"]:
@@ -1198,9 +1228,11 @@ async def build_with_timeout(
     sources: List[Dict[str, Any]],
     model: Optional[str] = None,
     pages: Optional[List[Dict[str, Any]]] = None,
+    on_stage: Optional[Callable[[str], Awaitable[Any]]] = None,
 ) -> Dict[str, Any]:
     try:
-        return await asyncio.wait_for(build_map(question, answer, sources, model, pages), timeout=BUILD_TIMEOUT)
+        return await asyncio.wait_for(build_map(question, answer, sources, model, pages, on_stage),
+                                      timeout=BUILD_TIMEOUT)
     except asyncio.TimeoutError as e:
         raise MapBuildError("timeout") from e
 

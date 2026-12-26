@@ -1652,6 +1652,7 @@ class EvidenceMapRequest(BaseModel):
 _MAP_FAILED = "Couldn't build the map. You weren't charged."
 _NO_MAP = "Too little of this answer is backed by its sources to make a map. You weren't charged."
 _MAP_BUSY = "Another map is still being built. Try again in a minute."
+_STAGE_WRITE_TIMEOUT = 3.0
 _MAPS_UNAVAILABLE = "Evidence maps aren't available right now."
 _TOO_MANY_ATTEMPTS = "This map couldn't be built after 3 tries. You can try again in 24 hours."
 
@@ -1674,6 +1675,8 @@ def _map_payload(row: Dict[str, Any]) -> Dict[str, Any]:
     }
     if status == "no_map":
         payload.update(reason=row.get("error"), message=_NO_MAP)
+    if status == "building":
+        payload["stage"] = (row.get("map") or {}).get("stage") or "reading"
     return payload
 
 
@@ -1783,8 +1786,16 @@ async def build_evidence_map(body: EvidenceMapRequest, user: AuthedUser = Depend
             marker = {"pages_partial": True} if partial_retry_used or code == "pages_partial" else None
             await finish("failed", marker, code)
 
+        async def on_stage(stage: str) -> None:
+            try:
+                await asyncio.wait_for(asyncio.to_thread(
+                    db.set_evidence_map_stage, session_id, message_id, user.id, stage, token, writer
+                ), timeout=_STAGE_WRITE_TIMEOUT)
+            except asyncio.TimeoutError:
+                logger.warning(f"Saving the map stage for {message_id[:8]} timed out")
+
         try:
-            built = await evidence_map.build_with_timeout(question, answer.get("content", ""), sources)
+            built = await evidence_map.build_with_timeout(question, answer.get("content", ""), sources, on_stage=on_stage)
             verdict = await moderation.check(evidence_map.moderation_text(built), "output", user.id)
             if verdict.flagged:
                 raise evidence_map.MapBuildError("moderation")

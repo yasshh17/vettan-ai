@@ -46,6 +46,8 @@ function renderAction(state: object | undefined = OPEN) {
 const mapButton = () => screen.getByRole("button", { name: "Map the evidence" })
 const tryAgain = () => screen.queryByRole("button", { name: "Try again" })
 const status = () => screen.getByRole("status")
+const buildingButton = () => screen.getByRole("button", { name: "Building map" })
+const building = (stage: string) => ({ status: "building", map: null, error: null, stage })
 
 beforeEach(() => {
   forgetMapViews()
@@ -73,10 +75,10 @@ describe("MapAction visibility", () => {
     }
   })
 
-  it("shows the button and the daily-limit note when a map is available", () => {
+  it("shows the button and what a map costs when one is available", () => {
     renderAction()
     expect(mapButton()).toBeEnabled()
-    expect(screen.getByText("Counts toward your daily limit.")).toBeInTheDocument()
+    expect(screen.getByText("Uses 1 extra run")).toBeInTheDocument()
   })
 
   it("draws the map icon on the button and is 44px tall on phones", () => {
@@ -124,15 +126,109 @@ describe("MapAction building", () => {
     expect(authPost).toHaveBeenCalledTimes(1)
   })
 
-  it("says it's building, with no stages or percentages", async () => {
-    authGet.mockRejectedValue(httpError(404))
+  it("shows a busy Building map button with the stage the build is really at", async () => {
+    vi.useFakeTimers()
+    authGet
+      .mockRejectedValueOnce(httpError(404))
+      .mockResolvedValueOnce(building("finding"))
+      .mockResolvedValueOnce(building("checking"))
+    let finish: (value: unknown) => void = () => {}
+    authPost.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    renderAction()
+
+    await act(async () => fireEvent.click(mapButton()))
+    expect(buildingButton()).toHaveAttribute("aria-busy", "true")
+    expect(buildingButton()).toHaveAttribute("aria-disabled", "true")
+    expect(status()).toHaveTextContent("Reading sources")
+    await act(async () => vi.advanceTimersByTime(POLL_MS))
+    expect(status()).toHaveTextContent("Finding the steps")
+    await act(async () => vi.advanceTimersByTime(POLL_MS))
+    expect(status()).toHaveTextContent("Checking quotes")
+    expect(document.body.textContent).not.toMatch(/%|of \d+|seconds/)
+
+    fireEvent.click(buildingButton())
+    expect(authPost).toHaveBeenCalledTimes(1)
+    await act(async () => finish(READY))
+    expect(screen.getByRole("button", { name: "View map" })).toBeInTheDocument()
+    expect(status()).not.toHaveTextContent("Checking quotes")
+  })
+
+  it.each([
+    ["a 404", () => Promise.reject(httpError(404))],
+    ["a dropped connection", () => Promise.reject(offlineError())],
+    ["a failed status", () => Promise.resolve({ status: "failed", map: null, error: "timeout" })],
+  ])("while its own request is running, %s from the stage check changes nothing", async (_, answer) => {
+    vi.useFakeTimers()
+    authGet.mockRejectedValueOnce(httpError(404)).mockImplementation(answer)
     authPost.mockReturnValue(new Promise(() => {}))
     renderAction()
 
-    fireEvent.click(mapButton())
+    await act(async () => fireEvent.click(mapButton()))
+    await act(async () => vi.advanceTimersByTime(POLL_MS))
 
-    await waitFor(() => expect(status()).toHaveTextContent("Building the map. This usually takes under 30 seconds."))
-    expect(document.body.textContent).not.toMatch(/%|of \d+|Checking/)
+    expect(authGet).toHaveBeenCalledTimes(2)
+    expect(buildingButton()).toBeInTheDocument()
+    expect(status()).toHaveTextContent("Reading sources")
+  })
+
+  it("a stage that arrives after the map is ready can't bring Building map back", async () => {
+    vi.useFakeTimers()
+    let late: (value: unknown) => void = () => {}
+    authGet
+      .mockRejectedValueOnce(httpError(404))
+      .mockReturnValueOnce(new Promise((resolve) => (late = resolve)))
+    let finish: (value: unknown) => void = () => {}
+    authPost.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    renderAction()
+
+    await act(async () => fireEvent.click(mapButton()))
+    await act(async () => vi.advanceTimersByTime(POLL_MS))
+    await act(async () => {
+      finish(READY)
+      late(building("checking"))
+    })
+
+    expect(screen.getByRole("button", { name: "View map" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Building map" })).toBeNull()
+  })
+
+  it("after a reload, a slow old reply can't bring Building map back once the map is ready", async () => {
+    vi.useFakeTimers()
+    let slow: (value: unknown) => void = () => {}
+    authGet.mockReturnValueOnce(new Promise((resolve) => (slow = resolve))).mockResolvedValueOnce(READY)
+    renderAction({ ...OPEN, status: "building" })
+    await act(async () => vi.advanceTimersByTime(POLL_MS))
+    await act(async () => vi.advanceTimersByTime(POLL_MS))
+    expect(screen.getByRole("button", { name: "View map" })).toBeInTheDocument()
+
+    await act(async () => slow(building("checking")))
+
+    expect(screen.getByRole("button", { name: "View map" })).toBeInTheDocument()
+  })
+
+  it("a slow old reply can't move the stage backwards", async () => {
+    vi.useFakeTimers()
+    let slow: (value: unknown) => void = () => {}
+    authGet
+      .mockRejectedValueOnce(httpError(404))
+      .mockReturnValueOnce(new Promise((resolve) => (slow = resolve)))
+      .mockResolvedValueOnce(building("checking"))
+    authPost.mockReturnValue(new Promise(() => {}))
+    renderAction()
+    await act(async () => fireEvent.click(mapButton()))
+    await act(async () => vi.advanceTimersByTime(POLL_MS))
+    await act(async () => vi.advanceTimersByTime(POLL_MS))
+    expect(status()).toHaveTextContent("Checking quotes")
+
+    await act(async () => slow(building("finding")))
+
+    expect(status()).toHaveTextContent("Checking quotes")
+  })
+
+  it("names no stage until it knows one", () => {
+    renderAction({ ...OPEN, status: "building" })
+    expect(buildingButton()).toBeInTheDocument()
+    expect(status()).toHaveTextContent(/^Building map\.$/)
   })
 
   it("after a reload mid-build, checks GET every few seconds until the map is ready", async () => {
@@ -141,7 +237,7 @@ describe("MapAction building", () => {
       .mockResolvedValueOnce({ status: "building", map: null, error: null })
       .mockResolvedValueOnce(READY)
     renderAction({ ...OPEN, status: "building" })
-    expect(status()).toHaveTextContent("Building the map.")
+    expect(status()).toHaveTextContent("Building map")
 
     await act(async () => vi.advanceTimersByTime(POLL_MS))
     expect(authGet).toHaveBeenCalledTimes(1)
@@ -163,7 +259,7 @@ describe("MapAction building", () => {
 
     fireEvent.click(mapButton())
 
-    await waitFor(() => expect(status()).toHaveTextContent("Building the map."))
+    await waitFor(() => expect(status()).toHaveTextContent("Building map"))
   })
 
   it("a build already running elsewhere keeps checking until the map is ready", async () => {
@@ -174,7 +270,7 @@ describe("MapAction building", () => {
     renderAction()
 
     await act(async () => fireEvent.click(mapButton()))
-    expect(status()).toHaveTextContent("Building the map.")
+    expect(status()).toHaveTextContent("Building map")
     await act(async () =>
       refuse(httpError(409, { detail: { code: "in_progress", message: "This map is already being built." } }))
     )
@@ -220,8 +316,8 @@ describe("MapAction building", () => {
     mapButton().focus()
 
     fireEvent.click(mapButton())
-    await waitFor(() => expect(status()).toHaveTextContent("Building the map."))
-    expect(status()).toHaveFocus()
+    await waitFor(() => expect(status()).toHaveTextContent("Building map"))
+    expect(buildingButton()).toHaveFocus()
 
     await act(async () => finish(READY))
     expect(screen.getByRole("button", { name: "View map" })).toHaveFocus()
@@ -386,7 +482,7 @@ describe("MapAction started by the chip", () => {
       authGet.mockRejectedValue(httpError(404))
       authPost.mockReturnValue(new Promise((resolve) => (finish = resolve)))
       renderAuto(nextAnswer())
-      await waitFor(() => expect(notice()).toHaveTextContent("Building the map…"))
+      await waitFor(() => expect(notice()).toHaveTextContent("Building map"))
       await act(async () => finish(READY))
       const view = await screen.findByRole("button", { name: "Map ready · View map" })
       expect(slot).toContainElement(view)
@@ -429,7 +525,7 @@ describe("MapAction started by the chip", () => {
       act(() => report([{ isIntersecting: true }]))
       expect(notice()).toBeNull()
       act(() => report([{ isIntersecting: false }]))
-      expect(notice()).toHaveTextContent("Building the map…")
+      expect(notice()).toHaveTextContent("Building map")
       await act(async () => finish(READY))
       vi.unstubAllGlobals()
     })
@@ -478,7 +574,7 @@ describe("MapAction started by the chip", () => {
     renderAuto(id)
     await act(async () => {})
     expect(status()).toHaveTextContent(COPY.failed)
-    expect(screen.queryByText("Counts toward your daily limit.")).toBeNull()
+    expect(screen.queryByText("Uses 1 extra run")).toBeNull()
     expect(authPost).toHaveBeenCalledTimes(1)
   })
 
@@ -539,7 +635,7 @@ describe("MapAction started by the chip", () => {
     let finish: (value: unknown) => void = () => {}
     authPost.mockReturnValue(new Promise((resolve) => (finish = resolve)))
     renderAuto(id)
-    await waitFor(() => expect(status()).toHaveTextContent("Building the map"))
+    await waitFor(() => expect(status()).toHaveTextContent("Building map"))
     expect(window.localStorage.getItem("evidenceMapNewSeen")).toBeNull()
 
     await act(async () => finish(READY))
@@ -547,7 +643,7 @@ describe("MapAction started by the chip", () => {
     expect(window.localStorage.getItem("evidenceMapNewSeen")).toBe("1")
   })
 
-  it("announces Building the map and then Map ready without moving focus", async () => {
+  it("announces Building map and then Map ready without moving focus", async () => {
     const id = nextAnswer()
     const elsewhere = document.createElement("button")
     document.body.appendChild(elsewhere)
@@ -557,7 +653,7 @@ describe("MapAction started by the chip", () => {
     authPost.mockReturnValue(new Promise((resolve) => (finish = resolve)))
     renderAuto(id)
 
-    await waitFor(() => expect(status()).toHaveTextContent("Building the map"))
+    await waitFor(() => expect(status()).toHaveTextContent("Building map"))
     expect(status()).toHaveAttribute("aria-live", "polite")
     expect(elsewhere).toHaveFocus()
 

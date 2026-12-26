@@ -1,5 +1,7 @@
 export type MapStatus = "building" | "ready" | "failed" | "no_map" | "too_many_attempts"
 
+export type MapStage = "reading" | "finding" | "checking"
+
 export interface EvidenceMapState {
   available: boolean
   reason: "followup" | "no_sources" | "not_saved" | null
@@ -58,5 +60,6 @@ export interface MapResponse {
   status: "building" | "ready" | "failed" | "no_map" | "too_many_attempts"
   map: EvidenceMap | null
   error: string | null
+  stage?: MapStage
   message?: string
 }

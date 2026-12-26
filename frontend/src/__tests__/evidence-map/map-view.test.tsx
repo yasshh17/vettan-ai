@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { EvidenceMapView } from "@/components/evidence-map/evidence-map-view"
 import type { EvidenceMap } from "@/components/evidence-map/types"
+import exampleJson from "@/content/evidence-map-example.json"
 import browsersJson from "../fixtures/evidence-map/browsers.json"
 import cancerJson from "../fixtures/evidence-map/cancer-vaccines.json"
 import catJson from "../fixtures/evidence-map/cat-hand-made.json"
@@ -282,6 +283,39 @@ describe("EvidenceMapView evidence", () => {
     const panel = screen.getByRole("complementary", { name: "Evidence" })
     expect(within(panel).getByText("No passage in the sources covers this.")).toBeInTheDocument()
     expect(panel.querySelector("blockquote")).toBeNull()
+  })
+})
+
+describe("EvidenceMapView example", () => {
+  const example = exampleJson as unknown as EvidenceMap
+
+  it("is marked as an example, credits the paper and says Back, not Back to answer", () => {
+    render(<EvidenceMapView map={example} onClose={onClose} example />)
+    expect(screen.getByText("Example")).toBeInTheDocument()
+    const title = screen.getByRole("heading", { level: 1 })
+    expect(title).toHaveAccessibleDescription(/not one of your answers\. Text from Kang et al\./)
+    expect(screen.getByRole("link", { name: "CC BY 4.0" })).toHaveAttribute(
+      "href",
+      "https://creativecommons.org/licenses/by/4.0/"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Back" }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("isn't said of a person's own map", () => {
+    show(rag)
+    expect(screen.queryByText("Example")).toBeNull()
+    expect(screen.queryByText(/not one of your answers/)).toBeNull()
+    expect(screen.getByRole("button", { name: "Back to answer" })).toBeInTheDocument()
+  })
+
+  it("quotes only sources it lists, and every step has a quote", () => {
+    const ids = new Set(example.sources.map((s) => s.id))
+    expect(example.steps.length).toBeGreaterThanOrEqual(6)
+    for (const step of example.steps) {
+      expect(step.quotes.length).toBeGreaterThan(0)
+      for (const quote of step.quotes) expect(ids).toContain(quote.source_id)
+    }
   })
 })
 
