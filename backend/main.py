@@ -208,6 +208,7 @@ class Message(BaseModel):
     citations: Optional[List[Dict]] = []
     metadata: Optional[Dict] = {}
     created_at: str
+    evidence_map: Optional[Dict[str, Any]] = Field(default=None, exclude_if=lambda v: v is None)
 
 class ResearchResponse(BaseModel):
     output: str
@@ -427,6 +428,22 @@ def _persist_new_session(
     except Exception as e:
         logger.error(f"Save of session {session_id[:8]} crashed: {e}")
         observability.capture(e)
+
+
+async def _map_states(db, session_id: Optional[str], user_id: str, messages: List[Dict[str, Any]],
+                      saved: bool = True) -> Dict[str, Dict[str, Any]]:
+    if not evidence_map.ENABLED:
+        return {}
+    answers = [m for m in messages if m.get('role') == 'assistant']
+    sourced, rows = None, {}
+    needs_read = any(not (m.get('metadata') or {}).get('is_followup') for m in answers)
+    if saved and needs_read and db and db.is_connected and session_id:
+        sourced, rows = await asyncio.to_thread(db.evidence_map_states, session_id, user_id)
+    return {m['id']: evidence_map.message_state(m, sourced, rows) for m in answers}
+
+
+def _map_field(states: Dict[str, Dict[str, Any]], message_id: str) -> Dict[str, Any]:
+    return {"evidence_map": states[message_id]} if message_id in states else {}
 
 
 def _save_answer_sources(
@@ -656,6 +673,11 @@ async def research(
             formatted_messages = [
                 _to_message(msg) for msg in conversation_history + [user_msg, assistant_msg]
             ]
+            states = await _map_states(
+                db, request.session_id, user.id, conversation_history + [user_msg, assistant_msg]
+            )
+            for m in formatted_messages:
+                m.evidence_map = states.get(m.id)
 
             track.outcome(result.get('analytics'))
             logger.info(f"[Request] follow-up total {time.perf_counter() - request_started:.2f}s")
@@ -726,8 +748,9 @@ async def research(
         )
         formatted_messages = [_to_message(user_msg), _to_message(assistant_msg)]
 
+        saved = is_new_session and bool(db and db.is_connected) and len(output) > 100
         if is_new_session:
-            if db and db.is_connected and len(output) > 100:
+            if saved:
                 await asyncio.to_thread(
                     _persist_new_session,
                     db,
@@ -746,6 +769,9 @@ async def research(
             track.outcome(result.get('analytics'))
         else:
             track.cache_hit(selected_source_count=len(result.get('citations', [])))
+
+        states = await _map_states(db, session_id, user.id, [assistant_msg], saved)
+        formatted_messages[1].evidence_map = states.get(assistant_msg['id'])
 
         logger.info(f"Session: {session_id[:8]}")
         logger.info(f"[Request] new query total {time.perf_counter() - request_started:.2f}s")
@@ -901,6 +927,7 @@ async def research_stream_endpoint(
 
                 track.outcome(final.get("analytics"))
                 logger.info(f"[Request] streamed follow-up total {time.perf_counter() - request_started:.2f}s")
+                states = await _map_states(db, request.session_id, user.id, [assistant_msg])
                 yield _sse("done", {
                     "session_id": request.session_id,
                     "user_message_id": user_msg['id'],
@@ -908,7 +935,8 @@ async def research_stream_endpoint(
                     "assistant_message_id": assistant_msg['id'],
                     "assistant_created_at": assistant_msg['created_at'],
                     "citations": final["citations"],
-                    "metadata": metadata
+                    "metadata": metadata,
+                    **_map_field(states, assistant_msg['id'])
                 })
                 return
 
@@ -925,14 +953,17 @@ async def research_stream_endpoint(
                 yield _sse("token", {"text": cached['report']})
                 track.cache_hit(selected_source_count=len(citations))
                 logger.info(f"[Request] cached stream total {time.perf_counter() - request_started:.2f}s")
+                cached_answer = {"id": str(uuid.uuid4()), "role": "assistant", "metadata": metadata}
+                states = await _map_states(db, cached.get('id'), user.id, [cached_answer], saved=False)
                 yield _sse("done", {
                     "session_id": cached.get('id'),
                     "user_message_id": str(uuid.uuid4()),
                     "user_created_at": request_started_iso,
-                    "assistant_message_id": str(uuid.uuid4()),
+                    "assistant_message_id": cached_answer['id'],
                     "assistant_created_at": _now_iso(),
                     "citations": citations,
-                    "metadata": metadata
+                    "metadata": metadata,
+                    **_map_field(states, cached_answer['id'])
                 })
                 return
 
@@ -999,6 +1030,7 @@ async def research_stream_endpoint(
 
             track.outcome(final.get("analytics"))
             logger.info(f"[Request] streamed new query total {time.perf_counter() - request_started:.2f}s")
+            states = await _map_states(db, session_id, user.id, [assistant_msg], saved)
             yield _sse("done", {
                 "session_id": session_id,
                 "user_message_id": user_msg['id'],
@@ -1006,7 +1038,8 @@ async def research_stream_endpoint(
                 "assistant_message_id": assistant_msg['id'],
                 "assistant_created_at": assistant_msg['created_at'],
                 "citations": final["citations"],
-                "metadata": metadata
+                "metadata": metadata,
+                **_map_field(states, assistant_msg['id'])
             })
 
         except asyncio.CancelledError:
@@ -1071,6 +1104,10 @@ async def get_session_messages(
             for msg in messages
         ]
         
+        states = await _map_states(db, session_id, user.id, formatted_messages)
+        for m in formatted_messages:
+            m.update(_map_field(states, m['id']))
+
         return {
             "session_id": session_id,
             "messages": formatted_messages,
@@ -1234,10 +1271,14 @@ async def get_session(
             for msg in messages
         ]
         
+        states = await _map_states(db, session_id, user.id, formatted_messages)
+        for m in formatted_messages:
+            m.update(_map_field(states, m['id']))
+
         logger.info("="*60)
         logger.info(f"RETURNING {len(formatted_messages)} messages to frontend")
         logger.info("="*60)
-        
+
         return {
             "output": session_data.get("report", ""),
             "citations": session_data.get("citations", []),
@@ -1625,7 +1666,7 @@ def _map_refusal(status: int, code: str, message: str) -> HTTPException:
 
 
 def _map_payload(row: Dict[str, Any]) -> Dict[str, Any]:
-    status = row.get("status")
+    status = evidence_map.map_status(row)
     payload = {
         "status": status,
         "map": evidence_map.public_map(row.get("map")) if status == "ready" else None,
@@ -1647,6 +1688,11 @@ def _question_and_answer(history: List[Dict[str, Any]], message_id: str):
         )
         return (question or {}).get("content", ""), msg
     return None, None
+
+
+@app.get("/api/evidence-map/enabled")
+async def evidence_map_enabled(user: AuthedUser = Depends(read_user)):
+    return {"enabled": evidence_map.ENABLED}
 
 
 @app.get("/api/evidence-map")
