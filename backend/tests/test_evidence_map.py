@@ -1,3 +1,4 @@
+import copy
 import os
 import sys
 
@@ -42,6 +43,7 @@ Q_ID = "44444444-4444-4444-4444-444444444444"
 A_ID = "55555555-5555-5555-5555-555555555555"
 F_ID = "66666666-6666-6666-6666-666666666666"
 MISSING = "77777777-7777-7777-7777-777777777777"
+T0 = "2026-12-25T10:00:00+00:00"
 
 PAGE_1 = (
     "Retrieval-augmented generation combines a retriever with a generator.\n"
@@ -162,6 +164,16 @@ check("a short list item is kept with its heading",
       item and item["text"] == "- Tab search" and item["heading"] == "Key features:", str(item))
 check("a heading on its own can't be cited", all(t not in ("Brave", "Pricing", "# Best AI browsers")
                                                 for _, t in units(TABLE)))
+QA = "Does creatine cause hair loss? No study has shown that creatine causes hair loss in people."
+check("a question on its own isn't evidence", cite(QA, 1) is None)
+check("a question cited with its answer is kept", (cite(QA, 1, 2) or {}).get("text") == QA)
+LEAD = ("Creatine is well tolerated at 3-5 g a day in healthy adults. "
+        "The evidence consistently demonstrates: No adverse effects on:\n- Kidney function\n- Liver function")
+lead = cite(LEAD, 1, 2)
+check("a quote that ends on a lead-in to a list drops the lead-in",
+      lead and lead["text"] == "Creatine is well tolerated at 3-5 g a day in healthy adults."
+      and lead["sentences"] == [1, 1] and len(lead["units"]) == 1, str(lead))
+check("a lead-in on its own isn't evidence", cite(LEAD, 2) is None)
 
 
 print("\n[3] The support check sets each status and removes what isn't backed")
@@ -229,8 +241,10 @@ check("proposed, removed and kept steps are counted",
 check("status counts add up to the steps", sum(counts["steps_by_status"].values()) == counts["steps"])
 kinds = [(t["kind"], t["label"]) for t in out["things_to_know"]]
 check("a gap needs no citation, a caveat does, a dispute needs two sources",
-      kinds == [("gap", "Chunking: not described"), ("caveat", "Some studies find retrieval can hurt")], str(kinds))
-check("things to know aren't counted as steps", counts["things_to_know"] == 2 and counts["steps"] == 5)
+      kinds == [("gap", "Chunking: not described")], str(kinds))
+check("  ...and a caveat citing a kept step's sentence is counted as a repeat",
+      counts["things_repeating_steps"] == 1, str(counts))
+check("things to know aren't counted as steps", counts["things_to_know"] == 1 and counts["steps"] == 5)
 
 print("\n[3b] Code rules on top of the check: numbers, qualifiers and contradictions")
 
@@ -319,6 +333,41 @@ check("the month May isn't a qualifier", step["status"] == "supported", str(step
 step, _ = single("The drug can cure the disease", "The drug could cure the disease.", "supported")
 check("'can' doesn't keep the source's 'could'", step["status"] == "partial", str(step))
 
+def two_units(label, units):
+    d = {"title": "", "group_order": "unordered", "groups": [{"id": "g", "title": "G"}], "things_to_know": [],
+         "removed": [], "tally": {"steps_proposed": 1, "things_dropped": 0, "citations_proposed": 1,
+                                  "citations_resolved": 1, "citations_narrowed": 0},
+         "steps": [{"id": "x", "group_id": "g", "label": label, "model_status": "supported",
+                    "quotes": [{"source_id": "S1", "text": " ".join(units), "units": units,
+                                "heading": None, "columns": None}]}]}
+    return em.apply_support(d, {"step:x": {"status": "supported", "reason": "The text states it."}})["steps"][0]
+
+step = two_units("Both diets produce similar weight loss when calories are matched",
+                 ["Trials show similar weight loss for both diets when calories are matched.",
+                  "For fat loss, fasting may be more effective."])
+check("a 'may' in a sentence about something else doesn't make the step Partial", step["status"] == "supported", str(step))
+step = two_units("Both diets produce similar weight loss when calories are matched",
+                 ["Both diets may produce similar weight loss when calories are matched.",
+                  "Adherence is the main factor."])
+check("  ...but a 'may' in the supporting sentence still does", step["status"] == "partial", str(step))
+step = two_units("Intermittent fasting improves insulin sensitivity",
+                 ["Researchers have studied intermittent fasting and insulin sensitivity for years.",
+                  "It may improve insulin sensitivity in some adults."])
+check("  ...and so does a 'may' in the pronoun sentence right after the best match",
+      step["status"] == "partial", str(step))
+coffee = {"title": "", "group_order": "unordered", "groups": [{"id": "g", "title": "G"}], "things_to_know": [],
+          "removed": [], "tally": {"steps_proposed": 1, "things_dropped": 0, "citations_proposed": 2,
+                                   "citations_resolved": 2, "citations_narrowed": 0},
+          "steps": [{"id": "x", "group_id": "g", "label": "Coffee lowers diabetes risk", "model_status": "supported",
+                     "quotes": [{"source_id": "S1", "text": "Coffee lowers diabetes risk.",
+                                 "units": ["Coffee lowers diabetes risk."], "heading": None, "columns": None},
+                                {"source_id": "S2", "text": "Coffee may lower diabetes risk. Tea was not studied.",
+                                 "units": ["Coffee may lower diabetes risk.", "Tea was not studied."],
+                                 "heading": None, "columns": None}]}]}
+step = em.apply_support(copy.deepcopy(coffee), {"step:x": {"status": "supported", "reason": "The text states it."}})["steps"][0]
+check("a 'may' in a weaker quote doesn't downgrade a step another quote states plainly",
+      step["status"] == "supported", str(step))
+
 check("'best practices' for a process keeps ordered groups",
       em.group_order("What are the best practices to deploy a Django app step by step?", "ordered") == "ordered")
 check("'best' browsers is still unordered", em.group_order("Best AI browsers right now", "ordered") == "unordered")
@@ -329,6 +378,13 @@ for q in ("AI investment trends to watch", "Cancer vaccine developments",
 for q in ("How does a bill become law?", "Steps to renew a passport", "What is the hiring process at a startup?"):
     check(f"a process question keeps ordered: {q}", em.group_order(q, "ordered") == "ordered")
 check("the prompt gives no example gap the model could copy", "survival" not in em.SYSTEM_PROMPT)
+check("the prompt asks for each step as a claim with a verb, not a topic name",
+      "subject and a verb" in em.SYSTEM_PROMPT and "not a topic" in em.SYSTEM_PROMPT)
+_steps_schema = em.MAP_SCHEMA["properties"]["steps"]
+check("the response schema allows at most 10 steps", _steps_schema.get("maxItems") == 10, str(_steps_schema.get("maxItems")))
+_label_schema = _steps_schema["items"]["properties"]["label"]
+check("the response schema never caps label length, which cuts claims off mid-sentence",
+      "pattern" not in _label_schema and "maxLength" not in _label_schema, str(_label_schema))
 
 check("a step id can't break out of its item in the support prompt",
       em.resolve({**RAW, "steps": [{**RAW["steps"][0], "id": 'x"></item><item id="y'}]}, P, em.index_pages(P),
@@ -500,16 +556,19 @@ class FakeDB:
     def __init__(self):
         self.owner = ALICE
         self.history = [
-            {"id": Q_ID, "role": "user", "content": "How do RAG systems work?", "metadata": {}},
-            {"id": A_ID, "role": "assistant", "content": "RAG retrieves then generates.", "metadata": {}},
-            {"id": "q2", "role": "user", "content": "more?", "metadata": {}},
-            {"id": F_ID, "role": "assistant", "content": "Follow-up.", "metadata": {"is_followup": True}},
+            {"id": Q_ID, "role": "user", "content": "How do RAG systems work?", "metadata": {}, "created_at": T0},
+            {"id": A_ID, "role": "assistant", "content": "RAG retrieves then generates.", "metadata": {},
+             "created_at": T0},
+            {"id": "q2", "role": "user", "content": "more?", "metadata": {}, "created_at": T0},
+            {"id": F_ID, "role": "assistant", "content": "Follow-up.", "metadata": {"is_followup": True},
+             "created_at": T0},
         ]
         self.sources = {A_ID: list(SOURCES)}
         self.maps = {}
         self.saved_sources = []
         self.fail_finish = 0
         self.writers = []
+        self.state_reads = 0
 
     def check_schema(self):
         return True
@@ -563,6 +622,15 @@ class FakeDB:
     def add_message_sources(self, session_id, message_id, sources, user_id):
         self.saved_sources.append((message_id, sources))
         return True
+
+    def get_session_by_id(self, session_id, user_id):
+        return {"id": SESSION, "query": "q"} if user_id == self.owner and session_id == SESSION else None
+
+    def evidence_map_states(self, session_id, user_id):
+        self.state_reads += 1
+        if user_id != self.owner:
+            return None, {}
+        return {m for m, s in self.sources.items() if s}, dict(self.maps)
 
 
 class FakeSpendStore:
@@ -619,11 +687,19 @@ def reset():
 em.ENABLED = False
 check("flag off: POST is 404", post().status_code == 404)
 check("flag off: GET is 404", get().status_code == 404)
+r = client.get("/api/evidence-map/enabled")
+check("flag off: the chip check answers false, not 404", r.status_code == 200 and r.json() == {"enabled": False},
+      f"{r.status_code} {r.text[:80]}")
 em.ENABLED = True
+r = client.get("/api/evidence-map/enabled")
+check("flag on: the chip check answers true", r.status_code == 200 and r.json() == {"enabled": True},
+      f"{r.status_code} {r.text[:80]}")
 
 main.app.dependency_overrides.pop(main.get_current_user)
 r = post()
 check("no token: 401", r.status_code == 401, f"{r.status_code} {r.text[:80]}")
+r = client.get("/api/evidence-map/enabled")
+check("no token: the chip check is 401", r.status_code == 401, f"{r.status_code} {r.text[:80]}")
 main.app.dependency_overrides[main.get_current_user] = as_who
 
 reset()
@@ -675,12 +751,13 @@ check("  ...then the code rules: a step that drops the source's 'some' is Partia
       steps_by_id["c"]["status"] == "partial" and '"some"' in steps_by_id["c"]["reason"], str(steps_by_id["c"]))
 check("  ...ordered groups and no arrows in the response",
       body["map"]["group_order"] == "ordered" and "arrows" not in body["map"], str(list(body["map"])))
-check("  ...the check ran once on gpt-4.1-mini", calls["support_check"] == 1 and body["map"]["support_model"] == "gpt-4.1-mini")
+saved_map = db.maps[A_ID]["map"]
+check("  ...the check ran once on gpt-4.1-mini", calls["support_check"] == 1 and saved_map["support_model"] == "gpt-4.1-mini")
 check("  ...sources say how each was read",
       [s["read_as"] for s in body["map"]["sources"]] == ["full_text", "abstract"], str(body["map"]["sources"]))
-check("  ...cost includes the support check",
-      body["map"]["cost_usd"] is not None and body["map"]["usage"]["support"]["input_tokens"] == 400
-      and "support" in body["map"]["timing_ms"], str(body["map"]["usage"]))
+check("  ...the saved cost includes the support check",
+      saved_map["cost_usd"] is not None and saved_map["usage"]["support"]["input_tokens"] == 400
+      and "support" in saved_map["timing_ms"], str(saved_map["usage"]))
 
 r = post()
 check("asking again returns the saved map", r.status_code == 200 and r.json()["status"] == "ready")
@@ -795,6 +872,9 @@ check("  ...not charged", store.reserved == [])
 reset()
 old = (datetime.now(timezone.utc) - em.STALE_AFTER - timedelta(seconds=5)).isoformat()
 db.maps[A_ID] = {"status": "building", "started_at": old, "attempts": 1}
+r = get()
+check("GET reads a build stuck past the stale limit as failed, so the client retries it",
+      r.status_code == 200 and r.json()["status"] == "failed", r.text[:120])
 r = post()
 check("a build stuck past the stale limit can be retried", r.status_code == 200, r.text[:120])
 
@@ -937,6 +1017,35 @@ check("every gap is dropped when a page was unread or cut short",
       all(t["kind"] != "gap" for t in em.apply_support(tdraft, TRESULTS)["things_to_know"]))
 check("  ...and no gap is sent to the check", not any(i["id"].startswith("gap:") for i in em.support_items(tdraft)))
 
+KIDNEY = ("Creatine raises serum creatinine without harming kidney function. "
+          "Labs read high creatinine as a sign of kidney damage. Most kidney studies enrolled healthy young men.")
+KP = [{"id": "S1", "text": KIDNEY}]
+kdraft = em.resolve({
+    "title": "t", "group_order": "unordered", "groups": [{"id": "g", "title": "Kidneys"}],
+    "steps": [{"id": "s", "group_id": "g", "label": "Creatine raises serum creatinine without harming kidneys",
+               "status": "supported", "citations": [c("S1", 1)]}],
+    "things_to_know": [
+        {"label": "Serum creatinine rises but kidneys are fine", "kind": "caveat", "citations": [c("S1", 1)],
+         "sides": []},
+        {"label": "Labs may misread the result", "kind": "caveat", "citations": [c("S1", 1)], "sides": []},
+        {"label": "Creatine raises serum creatinine, though kidneys stay unharmed", "kind": "caveat",
+         "citations": [c("S1", 2)], "sides": []},
+        {"label": "Most kidney studies enrolled healthy young men", "kind": "caveat",
+         "citations": [c("S1", 3)], "sides": []},
+    ],
+}, KP, em.index_pages(KP), "Is creatine safe for kidneys?")
+KRESULTS = {"step:s": ok, "thing:0": ok, "thing:1": ok, "thing:2": ok, "thing:3": ok}
+kout = [t["label"] for t in em.apply_support(kdraft, KRESULTS)["things_to_know"]]
+check("a caveat citing a step's sentence about the same point is dropped",
+      "Serum creatinine rises but kidneys are fine" not in kout, str(kout))
+check("a caveat citing a step's sentence about another point is kept", "Labs may misread the result" in kout, str(kout))
+check("a caveat that says what a step says is dropped",
+      "Creatine raises serum creatinine, though kidneys stay unharmed" not in kout, str(kout))
+check("a caveat that adds something is kept", "Most kidney studies enrolled healthy young men" in kout, str(kout))
+kgone = em.apply_support(kdraft, {**KRESULTS, "step:s": {"status": "insufficient", "reason": "Not stated."}})
+check("a caveat stays when the step it repeats was removed", len(kgone["things_to_know"]) == 4,
+      str([t["label"] for t in kgone["things_to_know"]]))
+
 MENU = "Home\nAbout us\nPricing plans and more\nThe product costs money per month for teams of any size."
 check("a heading followed by short lines can't be cited alone", cite(SYMPTOMS, 1) is None)
 check("a short line can't be cited alone", cite(SYMPTOMS, 2) is None)
@@ -1040,6 +1149,9 @@ check("3 charged failures, then 409 too_many_attempts",
       f"{codes} {r.status_code} {r.text[:120]}")
 check("  ...the 4th isn't charged or built", len(store.reserved) == 3 and calls["evidence_map"] == 3)
 check("  ...and says when to try again", "24 hours" in r.json()["detail"]["message"])
+r = get()
+check("  ...and GET says too_many_attempts too, so a client doesn't offer Try again",
+      r.status_code == 200 and r.json()["status"] == "too_many_attempts", r.text[:120])
 db.maps[A_ID]["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
 model_mode["mode"] = "ok"
 r = post()
@@ -1407,6 +1519,275 @@ check("privacy policy states the page cap the map reads",
       f"up to about {em.MAX_WORDS_PER_SOURCE:,} words" in policy, str(em.MAX_WORDS_PER_SOURCE))
 check("pipeline context text unchanged",
       rp._format_search_context([{"title": "t", "url": "u", "content": "hello"}]).count("hello") == 1)
+
+
+print("\n[11] Each answer says whether it can be mapped")
+
+main._db_for = lambda user: db
+
+NOW = datetime.now(timezone.utc)
+FRESH = NOW.isoformat()
+STALE = (NOW - em.STALE_AFTER - timedelta(minutes=1)).isoformat()
+EXPIRED = (NOW - em.ATTEMPT_WINDOW - timedelta(hours=1)).isoformat()
+ANSWER = {"id": A_ID, "role": "assistant", "metadata": {}}
+OPEN = {"available": True, "reason": None, "status": None}
+
+check("a follow-up can't be mapped",
+      em.message_state({**ANSWER, "metadata": {"is_followup": True}}, {A_ID}, {})
+      == {"available": False, "reason": "followup", "status": None})
+check("an answer that wasn't saved can't be mapped",
+      em.message_state(ANSWER, None, {}) == {"available": False, "reason": "not_saved", "status": None})
+check("an answer with no saved sources can't be mapped",
+      em.message_state(ANSWER, set(), {}) == {"available": False, "reason": "no_sources", "status": None})
+check("an answer with sources and no map yet can be mapped", em.message_state(ANSWER, {A_ID}, {}) == OPEN)
+for row, expected in [
+    ({"status": "ready", "attempts": 1, "started_at": FRESH}, "ready"),
+    ({"status": "no_map", "attempts": 1, "started_at": FRESH}, "no_map"),
+    ({"status": "building", "attempts": 1, "started_at": FRESH}, "building"),
+    ({"status": "building", "attempts": 1, "started_at": STALE}, "failed"),
+    ({"status": "failed", "attempts": 2, "started_at": FRESH}, "failed"),
+    ({"status": "failed", "attempts": 3, "started_at": FRESH}, "too_many_attempts"),
+    ({"status": "building", "attempts": 3, "started_at": STALE}, "too_many_attempts"),
+    ({"status": "failed", "attempts": 3, "started_at": EXPIRED}, "failed"),
+]:
+    got = em.message_state(ANSWER, {A_ID}, {A_ID: row})
+    age = {FRESH: "fresh", STALE: "stale", EXPIRED: "expired"}[row["started_at"]]
+    check(f"a {age} {row['status']} row with {row['attempts']} tries reads {expected}",
+          got == {"available": True, "reason": None, "status": expected}, str(got))
+
+reset()
+for path in (f"/api/history/{SESSION}", f"/api/history/{SESSION}/messages"):
+    em.ENABLED = False
+    r = client.get(path)
+    check(f"flag off: {path} sends no evidence_map",
+          r.status_code == 200 and all("evidence_map" not in m for m in r.json()["messages"]), r.text[:200])
+    em.ENABLED = True
+    r = client.get(path)
+    by_id = {m["id"]: m for m in r.json()["messages"]}
+    check(f"{path}: the answer can be mapped", by_id[A_ID].get("evidence_map") == OPEN, str(by_id[A_ID]))
+    check(f"{path}: the follow-up can't", (by_id[F_ID].get("evidence_map") or {}).get("reason") == "followup")
+    check(f"{path}: questions carry no evidence_map", "evidence_map" not in by_id[Q_ID])
+
+db.maps[A_ID] = {"status": "failed", "attempts": 3, "started_at": FRESH, "map": None, "error": "model_error"}
+by_id = {m["id"]: m for m in client.get(f"/api/history/{SESSION}").json()["messages"]}
+check("history shows a locked map as too_many_attempts",
+      by_id[A_ID]["evidence_map"]["status"] == "too_many_attempts", str(by_id[A_ID]))
+db.sources[A_ID] = []
+by_id = {m["id"]: m for m in client.get(f"/api/history/{SESSION}").json()["messages"]}
+check("history shows an answer without sources as no_sources", by_id[A_ID]["evidence_map"]["reason"] == "no_sources")
+db.sources[A_ID] = list(SOURCES)
+
+reset()
+PRIVATE = {"cost_usd", "usage", "model", "support_model", "timing_ms", "removed_steps"}
+r = post()
+check("POST sends none of the internal map fields",
+      r.status_code == 200 and not PRIVATE & set(r.json()["map"]), str(sorted(r.json().get("map") or {})))
+r = get()
+check("GET sends none of them either", r.status_code == 200 and not PRIVATE & set(r.json()["map"]),
+      str(sorted(r.json().get("map") or {})))
+check("  ...but the saved row keeps them", PRIVATE - {"removed_steps"} <= set(db.maps[A_ID]["map"]))
+
+shown = em.public_map({
+    "steps": [{"label": "Heat pumps move heat from outside air", "quotes": [
+        {"source_id": "s1", "text": "Heat pumps are popular. They move heat from the outside air.",
+         "units": ["Heat pumps are popular.", "They move heat from the outside air."]},
+        {"source_id": "s2", "text": "Unrelated words only.", "units": ["Unrelated words only."]},
+    ]}],
+    "things_to_know": [
+        {"label": "Cold climates cut efficiency", "kind": "caveat", "quotes": [
+            {"source_id": "s1", "text": "Efficiency drops in cold climates. Prices vary.",
+             "units": ["Efficiency drops in cold climates.", "Prices vary."]}]},
+        {"label": "Noise levels", "kind": "dispute", "quotes": [], "sides": [
+            {"claim": "Units are quiet", "quotes": [{"source_id": "s2", "text": "Modern units are quiet."}]}]},
+    ],
+})
+step_quotes = shown["steps"][0]["quotes"]
+check("each quote marks the sentence that supports its step",
+      step_quotes[0]["support"] == [1], str(step_quotes[0].get("support")))
+check("  ...and marks nothing in a quote that shares none of the step's words",
+      step_quotes[1]["support"] == [], str(step_quotes[1].get("support")))
+check("  ...but marks every sentence when no quote shares any of them",
+      em.public_map({"steps": [{"label": "Zzz qqq", "quotes": [
+          {"source_id": "s1", "text": "A b. C d.", "units": ["Alpha beta.", "Gamma delta."]}]}]})
+      ["steps"][0]["quotes"][0]["support"] == [0, 1])
+coffee_shown = em.public_map(coffee)["steps"][0]["quotes"]
+check("  ...and marks only the step's best sentences across all its quotes, never a weaker one",
+      coffee_shown[0]["support"] == [0] and coffee_shown[1]["support"] == [], str([q["support"] for q in coffee_shown]))
+check("  ...caveats are marked against their own label",
+      shown["things_to_know"][0]["quotes"][0]["support"] == [0])
+check("  ...each side of a dispute against its own claim",
+      shown["things_to_know"][1]["sides"][0]["quotes"][0]["support"] == [0])
+check("  ...without changing the quote text", step_quotes[0]["text"].startswith("Heat pumps are popular."))
+
+
+def done_event(text):
+    for block in text.split("\n\n"):
+        if block.startswith("event: done"):
+            return json.loads(block.split("data: ", 1)[1])
+    return None
+
+
+REPORT = "RAG retrieves passages and then writes from them. " * 4
+stream_sources = {"value": list(SOURCES)}
+
+
+async def fake_research_stream(query):
+    yield {"type": "token", "text": REPORT}
+    yield {"type": "final", "output": REPORT, "citations": [], "metadata": {}, "analytics": {},
+           "sources": stream_sources["value"]}
+
+
+async def fake_followup_stream(query, conversation_history):
+    yield {"type": "token", "text": REPORT}
+    yield {"type": "final", "output": REPORT, "citations": [], "metadata": {}, "analytics": {}}
+
+
+def fake_persist(db_, session_id, query, report, citations, metadata, messages, user_id, sources=None):
+    answer = next(m for m in messages if m["role"] == "assistant")
+    if sources:
+        db.sources[answer["id"]] = list(sources)
+
+
+async def no_cache(*a, **k):
+    return None
+
+
+async def hit_cache(*a, **k):
+    return {"id": SESSION, "report": REPORT, "citations": [], "metadata": {}}
+
+
+saved_stream = (main.research_stream, main.handle_followup_stream, main._persist_new_session,
+                main._persist_followup, main._cached_session)
+main.research_stream = fake_research_stream
+main.handle_followup_stream = fake_followup_stream
+main._persist_new_session = fake_persist
+main._persist_followup = lambda *a, **k: None
+main._cached_session = no_cache
+
+
+def stream(**body):
+    return client.post("/api/research/stream", json={"query": "How do RAG systems work?", **body})
+
+
+reset()
+done = done_event(stream().text)
+check("stream done: a new answer with sources can be mapped",
+      done is not None and done.get("evidence_map") == OPEN, str(done)[:200])
+stream_sources["value"] = []
+done = done_event(stream().text)
+check("stream done: a new answer without sources can't",
+      done is not None and (done.get("evidence_map") or {}).get("reason") == "no_sources", str(done)[:200])
+stream_sources["value"] = list(SOURCES)
+done = done_event(stream(session_id=SESSION, is_followup=True).text)
+check("stream done: a follow-up can't",
+      done is not None and (done.get("evidence_map") or {}).get("reason") == "followup", str(done)[:200])
+main._cached_session = hit_cache
+done = done_event(stream().text)
+check("stream done: a cached answer isn't saved, so it can't",
+      done is not None and (done.get("evidence_map") or {}).get("reason") == "not_saved", str(done)[:200])
+main._cached_session = no_cache
+em.ENABLED = False
+done = done_event(stream().text)
+check("flag off: stream done sends no evidence_map", done is not None and "evidence_map" not in done, str(done)[:200])
+done = done_event(stream(session_id=SESSION, is_followup=True).text)
+check("flag off: a follow-up's stream done sends no evidence_map",
+      done is not None and "evidence_map" not in done, str(done)[:200])
+em.ENABLED = True
+
+saved_complete = main.research_complete
+
+
+complete_output = {"value": REPORT}
+
+
+async def fake_complete(query):
+    return {"output": complete_output["value"], "citations": [], "metadata": {}, "analytics": {},
+            "sources": list(SOURCES)}
+
+
+async def fake_followup(query, conversation_history):
+    return {"output": REPORT, "citations": [], "metadata": {}, "analytics": {}}
+
+
+main.research_complete = fake_complete
+reset()
+r = client.post("/api/research", json={"query": "How do RAG systems work?"})
+answer = next((m for m in r.json().get("messages", []) if m["role"] == "assistant"), {})
+check("/api/research: the new answer can be mapped", answer.get("evidence_map") == OPEN, r.text[:300])
+check("/api/research: the question carries no evidence_map",
+      all("evidence_map" not in m for m in r.json().get("messages", []) if m["role"] == "user"))
+em.ENABLED = False
+r = client.post("/api/research", json={"query": "How do RAG systems work?"})
+check("flag off: /api/research sends no evidence_map",
+      all("evidence_map" not in m for m in r.json().get("messages", [])), r.text[:300])
+em.ENABLED = True
+
+complete_output["value"] = "Too short to save."
+r = client.post("/api/research", json={"query": "How do RAG systems work?"})
+answer = next((m for m in r.json().get("messages", []) if m["role"] == "assistant"), {})
+check("/api/research: an answer too short to save can't be mapped",
+      (answer.get("evidence_map") or {}).get("reason") == "not_saved", r.text[:300])
+complete_output["value"] = REPORT
+
+main._cached_session = hit_cache
+r = client.post("/api/research", json={"query": "How do RAG systems work?"})
+answer = next((m for m in r.json().get("messages", []) if m["role"] == "assistant"), {})
+check("/api/research: a cached answer isn't saved, so it can't be mapped",
+      (answer.get("evidence_map") or {}).get("reason") == "not_saved", r.text[:300])
+main._cached_session = no_cache
+
+saved_followup = main.handle_followup
+main.handle_followup = fake_followup
+reset()
+r = client.post("/api/research", json={"query": "And the cost?", "session_id": SESSION, "is_followup": True})
+answers = [m for m in r.json().get("messages", []) if m["role"] == "assistant"]
+by_id = {m["id"]: m for m in answers}
+check("/api/research follow-up: the first answer can still be mapped",
+      by_id.get(A_ID, {}).get("evidence_map") == OPEN, r.text[:300])
+check("/api/research follow-up: the new answer can't",
+      bool(answers) and (answers[-1].get("evidence_map") or {}).get("reason") == "followup", r.text[:300])
+em.ENABLED = False
+r = client.post("/api/research", json={"query": "And the cost?", "session_id": SESSION, "is_followup": True})
+check("flag off: /api/research follow-up sends no evidence_map",
+      r.status_code == 200 and all("evidence_map" not in m for m in r.json().get("messages", [])), r.text[:300])
+em.ENABLED = True
+main.handle_followup = saved_followup
+main.research_complete = saved_complete
+
+
+class TablesClient:
+    def __init__(self):
+        self.tables = {}
+
+    def table(self, name):
+        return FakeQuery(self.tables.setdefault(name, []))
+
+
+states_db = sc.VettanDatabaseV2.__new__(sc.VettanDatabaseV2)
+states_db.client, states_db.is_connected = TablesClient(), True
+states_db.client.tables["message_sources"] = [{"session_id": SESSION, "message_id": A_ID},
+                                              {"session_id": "other-session", "message_id": "other-answer"}]
+states_db.client.tables["evidence_maps"] = [{"session_id": SESSION, "message_id": A_ID, "status": "ready",
+                                             "attempts": 1, "started_at": FRESH}]
+states_db.owns_session = lambda session_id, user_id: True
+sourced, rows = states_db.evidence_map_states(SESSION, ALICE)
+check("the real read returns only this session's sourced answers and map rows",
+      sourced == {A_ID} and set(rows) == {A_ID} and rows[A_ID]["status"] == "ready", f"{sourced} {rows}")
+states_db.owns_session = lambda session_id, user_id: False
+check("a session that isn't the user's, or was never saved, reads as not saved",
+      states_db.evidence_map_states(SESSION, ALICE)[0] is None)
+states_db.owns_session = lambda session_id, user_id: True
+
+
+def broken_table(name):
+    raise RuntimeError("statement timeout")
+
+
+states_db.client.table = broken_table
+check("a failed read reads as not saved, not as an answer without sources",
+      states_db.evidence_map_states(SESSION, ALICE)[0] is None)
+(main.research_stream, main.handle_followup_stream, main._persist_new_session,
+ main._persist_followup, main._cached_session) = saved_stream
 
 
 print()

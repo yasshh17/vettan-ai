@@ -806,6 +806,26 @@ class VettanDatabaseV2:
             logger.warning("Failed to read sources for %s: %s", message_id[:8], type(e).__name__)
             return []
 
+    def evidence_map_states(self, session_id: str, user_id: str) -> Tuple[Optional[set], Dict[str, Dict[str, Any]]]:
+        if not self.is_connected or not self.client:
+            return None, {}
+        if not self.owns_session(session_id, user_id):
+            return None, {}
+        try:
+            sourced = self.client.table('message_sources') \
+                .select('message_id') \
+                .eq('session_id', session_id) \
+                .execute()
+            maps = self.client.table('evidence_maps') \
+                .select('message_id, status, attempts, started_at') \
+                .eq('session_id', session_id) \
+                .execute()
+            return ({r['message_id'] for r in sourced.data or []},
+                    {r['message_id']: r for r in maps.data or []})
+        except Exception as e:
+            logger.warning("Failed to read map states for %s: %s", session_id[:8], type(e).__name__)
+            return None, {}
+
     def get_evidence_map(self, session_id: str, message_id: str, user_id: str) -> Optional[Dict[str, Any]]:
         if not self.is_connected or not self.client:
             return None

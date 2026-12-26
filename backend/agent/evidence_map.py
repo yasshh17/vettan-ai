@@ -30,6 +30,8 @@ ATTEMPT_WINDOW = timedelta(hours=24)
 MAP_SLOTS_PER_USER = 1
 MAP_SLOTS_GLOBAL = 3
 GAP_EVIDENCE_UNITS = 6
+REPEAT_OVERLAP = 0.5
+REPEAT_OVERLAP_SAME_QUOTE = 0.25
 
 MAX_WORDS_PER_SOURCE = 8000
 MIN_QUOTE_CHARS = 20
@@ -402,14 +404,24 @@ def _content_words(text: str) -> set:
     return {w for w in _TOKEN.findall((text or "").lower()) if len(w) > 2 and w not in _STOPWORDS}
 
 
-def supporting_text(claim: str, quotes: List[Dict[str, Any]]) -> str:
-    units = [u for q in quotes for u in (q.get("units") or [q["text"]])]
+def _overlaps(claim: str, quotes: List[Dict[str, Any]]) -> Tuple[List[List[int]], int]:
     words = _content_words(claim)
-    scores = [len(words & _content_words(u)) for u in units]
-    best = max(scores, default=0)
-    if best == 0:
-        return " ".join(units)
-    return " ".join(u for u, score in zip(units, scores) if score == best)
+    scores = [[len(words & _content_words(u)) for u in (q.get("units") or [q["text"]])] for q in quotes]
+    return scores, max((s for row in scores for s in row), default=0)
+
+
+_PRONOUN_LEAD = re.compile(r"^\W*(it|this|these|they|that|such)\b", re.I)
+
+
+def supporting_text(claim: str, quotes: List[Dict[str, Any]]) -> str:
+    scores, best = _overlaps(claim, quotes)
+    kept = []
+    for q, row in zip(quotes, scores):
+        units = q.get("units") or [q["text"]]
+        for i, (u, s) in enumerate(zip(units, row)):
+            if s == best or (i and row[i - 1] == best and _PRONOUN_LEAD.match(u)):
+                kept.append(u)
+    return " ".join(kept)
 
 
 def dropped_some(claim: str, supporting: str) -> Optional[str]:
@@ -514,7 +526,8 @@ Citations:
 Map:
 - group_order: "ordered" when the question asks how something works or how to do something and the answer walks through stages in sequence (a pipeline, a procedure); otherwise "unordered".
 - groups: 3 to 7 groups that fit this topic, with short plain titles. Ordered groups follow the process in order. For a comparison, group by option or category.
-- steps: the answer's main claims or stages, each in one group, labels under 60 characters. Give every step its citations.
+- steps: the answer's main claims or stages only, at most 10, each in one group. Give every step its citations.
+  - A step label is under 60 characters: one brief claim with a subject and a verb, saying what the cited sentences state. It is not a topic or category name. A stage says what happens in it. Leave details, lists and figures to the quotes unless the figure is the claim.
 - step status, judged only from the sentences you cite: supported, partial, contradicted, conflicting (sources disagree; cite both), insufficient.
 - things_to_know: at most 6, and none is fine. They are not steps, and benefits or general facts don't belong here.
   - gap: something the question needs that no source describes. The label is a short noun phrase naming the missing information, with no citation.
@@ -555,6 +568,7 @@ MAP_SCHEMA = {
         },
         "steps": {
             "type": "array",
+            "maxItems": 10,
             "items": {
                 "type": "object",
                 "additionalProperties": False,
@@ -723,6 +737,13 @@ def resolve_citation(
     span = units[first - 1:last]
     if len({u["block"] for u in span}) > 1:
         return None
+    pieces = [_WHITESPACE.sub(" ", texts[source_id][u["start"]:u["end"]]).strip() for u in span]
+    while len(pieces) > 1 and pieces[-1].endswith(":"):
+        pieces.pop()
+        span.pop()
+        last -= 1
+    if all(p.endswith(("?", ":")) for p in pieces):
+        return None
     text = _WHITESPACE.sub(" ", texts[source_id][span[0]["start"]:span[-1]["end"]]).strip()
     if not _WORD.search(text):
         return None
@@ -734,7 +755,7 @@ def resolve_citation(
         "source_id": source_id,
         "sentences": [first, last],
         "text": text,
-        "units": [_WHITESPACE.sub(" ", texts[source_id][u["start"]:u["end"]]).strip() for u in span],
+        "units": pieces,
         "heading": span[0]["heading"],
         "columns": span[0]["columns"],
         **({"narrowed": True} if narrowed else {}),
@@ -926,7 +947,8 @@ def judge(label: str, quotes: List[Dict[str, Any]], check: Dict[str, str],
     if status in ("supported", "partial") and missing_numbers(label, cited):
         return None, reason, "number_not_in_text"
     if status == "supported":
-        qualifier = dropped_qualifier(label, cited) or dropped_some(label, supporting_text(label, quotes))
+        supporting = supporting_text(label, quotes)
+        qualifier = dropped_qualifier(label, supporting) or dropped_some(label, supporting)
         if qualifier:
             return "partial", f'The source says "{qualifier}"; the step leaves it out.', None
         subgroup = dropped_subgroup(label, cited)
@@ -960,6 +982,20 @@ def _keep_thing(n: int, t: Dict[str, Any], results: Dict[str, Dict[str, str]], p
     return covered is not None and covered["status"] in ("insufficient", "contradicted")
 
 
+def _repeats_step(thing: Dict[str, Any], steps: List[Dict[str, Any]]) -> bool:
+    if thing["kind"] != "caveat":
+        return False
+    words = _content_words(thing["label"])
+    for s in steps:
+        step_words = _content_words(s["label"])
+        overlap = len(words & step_words) / max(1, len(words | step_words))
+        same_quote = any(a["source_id"] == b["source_id"] and a["sentences"][0] <= b["sentences"][1]
+                         and b["sentences"][0] <= a["sentences"][1] for a in thing["quotes"] for b in s["quotes"])
+        if overlap >= REPEAT_OVERLAP or (same_quote and overlap >= REPEAT_OVERLAP_SAME_QUOTE):
+            return True
+    return False
+
+
 def apply_support(draft: Dict[str, Any], results: Optional[Dict[str, Dict[str, str]]]) -> Dict[str, Any]:
     results = results or {}
     removed = list(draft["removed"])
@@ -979,8 +1015,9 @@ def apply_support(draft: Dict[str, Any], results: Optional[Dict[str, Dict[str, s
         steps.append({**s, "status": status, "reason": reason})
 
     pages_complete = draft.get("pages_complete", True)
-    things = [{k: v for k, v in t.items() if k != "evidence"}
-              for n, t in enumerate(draft["things_to_know"]) if _keep_thing(n, t, results, pages_complete)]
+    checked = [{k: v for k, v in t.items() if k != "evidence"}
+               for n, t in enumerate(draft["things_to_know"]) if _keep_thing(n, t, results, pages_complete)]
+    things = [t for t in checked if not _repeats_step(t, steps)]
 
     used_groups = {s["group_id"] for s in steps}
     tally = draft["tally"]
@@ -1001,7 +1038,8 @@ def apply_support(draft: Dict[str, Any], results: Optional[Dict[str, Dict[str, s
             "things_to_know": len(things),
             "gaps": sum(1 for t in things if t["kind"] == "gap"),
             "things_dropped": tally["things_dropped"],
-            "things_removed_by_check": len(draft["things_to_know"]) - len(things),
+            "things_removed_by_check": len(draft["things_to_know"]) - len(checked),
+            "things_repeating_steps": len(checked) - len(things),
             "citations_proposed": tally["citations_proposed"],
             "citations_resolved": tally["citations_resolved"],
             "citations_narrowed": tally["citations_narrowed"],
@@ -1167,10 +1205,50 @@ async def build_with_timeout(
         raise MapBuildError("timeout") from e
 
 
+_PRIVATE_KEYS = frozenset({"removed_steps", "cost_usd", "usage", "model", "support_model", "timing_ms"})
+
+
+def _mark_support(claim: str, quotes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    scores, best = _overlaps(claim, quotes)
+    return [{**q, "support": [i for i, s in enumerate(row) if s == best]} for q, row in zip(quotes, scores)]
+
+
 def public_map(built: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     if built is None:
         return None
-    return {k: v for k, v in built.items() if k != "removed_steps"}
+    shown = {k: v for k, v in built.items() if k not in _PRIVATE_KEYS}
+    shown["steps"] = [{**s, "quotes": _mark_support(s["label"], s["quotes"])} for s in built.get("steps") or []]
+    shown["things_to_know"] = [
+        {
+            **t,
+            "quotes": _mark_support(t["label"], t.get("quotes") or []),
+            **({"sides": [{**side, "quotes": _mark_support(side["claim"], side["quotes"])} for side in t["sides"]]}
+               if t.get("sides") else {}),
+        }
+        for t in built.get("things_to_know") or []
+    ]
+    return shown
+
+
+def map_status(row: Optional[Dict[str, Any]], now: Optional[datetime] = None) -> Optional[str]:
+    if not row:
+        return None
+    if attempts_locked(row, now):
+        return "too_many_attempts"
+    if row.get("status") == "building" and is_stale(row, now):
+        return "failed"
+    return row.get("status")
+
+
+def message_state(message: Dict[str, Any], sourced: Optional[set], rows: Dict[str, Dict[str, Any]],
+                  now: Optional[datetime] = None) -> Dict[str, Any]:
+    if (message.get("metadata") or {}).get("is_followup"):
+        return {"available": False, "reason": "followup", "status": None}
+    if sourced is None:
+        return {"available": False, "reason": "not_saved", "status": None}
+    if message["id"] not in sourced:
+        return {"available": False, "reason": "no_sources", "status": None}
+    return {"available": True, "reason": None, "status": map_status(rows.get(message["id"]), now)}
 
 
 def moderation_text(built: Dict[str, Any]) -> str:
