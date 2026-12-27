@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { CircleAlert, Loader2 } from "lucide-react"
+import { MapIcon } from "./map-icon"
 import type { EvidenceMap, EvidenceMapState } from "./types"
 import { type Phase, useEvidenceMap } from "./use-evidence-map"
 
@@ -32,26 +33,6 @@ const PILL =
 
 const RETRY: Phase[] = ["failed", "busy", "offline"]
 
-function MapIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="size-[18px] shrink-0 text-v-violet-300"
-    >
-      <circle cx="5" cy="6" r="2.2" />
-      <circle cx="19" cy="6" r="2.2" />
-      <circle cx="12" cy="18" r="2.2" />
-      <path d="M7.2 6h9.6M6.2 8l4.6 8M17.8 8l-4.6 8" />
-    </svg>
-  )
-}
-
 export function MapAction({ sessionId, messageId, state, onOpen, autoStart = false, cached = false }: MapActionProps) {
   if (autoStart && state && !state.available && (state.reason === "no_sources" || state.reason === "not_saved")) {
     const line =
@@ -62,6 +43,16 @@ export function MapAction({ sessionId, messageId, state, onOpen, autoStart = fal
   }
   if (!state?.available || !sessionId || !UUID.test(sessionId) || !UUID.test(messageId)) return null
   return <MapControl sessionId={sessionId} messageId={messageId} state={state} onOpen={onOpen} autoStart={autoStart} />
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+
+function mapCounts(map: EvidenceMap | null, saved: EvidenceMapState["counts"]): string | null {
+  const counts = map
+    ? { steps: map.steps.length, gaps: map.things_to_know.filter((t) => t.kind === "gap").length }
+    : saved
+  if (!counts) return null
+  return [plural(counts.steps, "step"), ...(counts.gaps ? [plural(counts.gaps, "gap")] : [])].join(" · ")
 }
 
 function signInHref(): string {
@@ -135,6 +126,7 @@ function MapControl({
 
   const { phase, message } = view
   const building = phase === "checking" || phase === "building"
+  const counts = phase === "ready" ? mapCounts(view.map, state.counts) : null
 
   const seeWhy = () => {
     setNoticeDone(true)
@@ -198,6 +190,7 @@ function MapControl({
           View map
         </button>
       )}
+      {counts && <span className="font-v-mono text-xs text-v-ink-3">{counts}</span>}
       {phase === "failed" && <CircleAlert aria-hidden="true" className="size-[18px] shrink-0 text-destructive" />}
       {slot && autoStart && !noticeDone && !inView && notice && createPortal(notice, slot)}
       <p

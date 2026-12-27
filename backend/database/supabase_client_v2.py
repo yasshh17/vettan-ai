@@ -817,7 +817,7 @@ class VettanDatabaseV2:
                 .eq('session_id', session_id) \
                 .execute()
             maps = self.client.table('evidence_maps') \
-                .select('message_id, status, attempts, started_at') \
+                .select('message_id, status, attempts, started_at, steps:map->steps, things_to_know:map->things_to_know') \
                 .eq('session_id', session_id) \
                 .execute()
             return ({r['message_id'] for r in sourced.data or []},
@@ -825,6 +825,20 @@ class VettanDatabaseV2:
         except Exception as e:
             logger.warning("Failed to read map states for %s: %s", session_id[:8], type(e).__name__)
             return None, {}
+
+    def sessions_with_maps(self, session_ids: List[str]) -> set:
+        if not session_ids or not self.is_connected or not self.client:
+            return set()
+        try:
+            maps = self.client.table('evidence_maps') \
+                .select('session_id') \
+                .in_('session_id', session_ids) \
+                .eq('status', 'ready') \
+                .execute()
+            return {r['session_id'] for r in maps.data or []}
+        except Exception as e:
+            logger.warning("Failed to read which chats have maps: %s", type(e).__name__)
+            return set()
 
     def get_evidence_map(self, session_id: str, message_id: str, user_id: str) -> Optional[Dict[str, Any]]:
         if not self.is_connected or not self.client:

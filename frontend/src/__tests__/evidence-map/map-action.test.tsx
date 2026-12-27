@@ -15,6 +15,9 @@ vi.mock("@/lib/auth-fetch", async (importOriginal) => ({
   authPost: (...args: unknown[]) => authPost(...args),
 }))
 
+const refreshHistory = vi.fn()
+vi.mock("@/lib/api", () => ({ refreshHistory: () => refreshHistory() }))
+
 const { RateLimitedError, UnauthenticatedError } = await import("@/lib/auth-fetch")
 const { MapAction } = await import("@/components/evidence-map/map-action")
 const { COPY, POLL_MS, forgetMapViews } = await import("@/components/evidence-map/use-evidence-map")
@@ -54,6 +57,7 @@ beforeEach(() => {
   authGet.mockReset()
   authPost.mockReset()
   onOpen.mockReset()
+  refreshHistory.mockReset()
 })
 
 afterEach(() => {
@@ -692,5 +696,62 @@ describe("MapAction started by the chip", () => {
       />
     )
     expect(container).toBeEmptyDOMElement()
+  })
+})
+
+describe("MapAction counts and the History mark", () => {
+  const withGaps = (gaps: number, steps = rag.steps) => ({
+    ...rag,
+    steps,
+    things_to_know: [
+      { label: "A caveat", kind: "caveat", quotes: [] },
+      ...Array.from({ length: gaps }, (_, i) => ({ label: `Gap ${i}`, kind: "gap", quotes: [] })),
+    ],
+  })
+
+  it("shows a saved map's counts without fetching it", () => {
+    renderAction({ ...OPEN, status: "ready", counts: { steps: 6, gaps: 2 } })
+    expect(screen.getByText("6 steps · 2 gaps")).toBeInTheDocument()
+    expect(authGet).not.toHaveBeenCalled()
+  })
+
+  it("leaves gaps out when there are none, and says 1 step and 1 gap", () => {
+    renderAction({ ...OPEN, status: "ready", counts: { steps: 6, gaps: 0 } })
+    expect(screen.getByText("6 steps")).toBeInTheDocument()
+    cleanup()
+    renderAction({ ...OPEN, status: "ready", counts: { steps: 1, gaps: 1 } })
+    expect(screen.getByText("1 step · 1 gap")).toBeInTheDocument()
+  })
+
+  it("shows no counts when the backend sent none", () => {
+    renderAction({ ...OPEN, status: "ready" })
+    expect(screen.queryByText(/ steps?/)).toBeNull()
+  })
+
+  it("counts a map built just now and refreshes History once", async () => {
+    authGet.mockRejectedValue(httpError(404))
+    authPost.mockResolvedValue({ status: "ready", map: withGaps(1), error: null })
+    renderAction()
+    fireEvent.click(mapButton())
+    expect(await screen.findByText(`${rag.steps.length} steps · 1 gap`)).toBeInTheDocument()
+    expect(refreshHistory).toHaveBeenCalledTimes(1)
+  })
+
+  it("refreshes History when a build finishes after a reload", async () => {
+    vi.useFakeTimers()
+    authGet.mockResolvedValue(READY)
+    renderAction({ ...OPEN, status: "building" })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_MS)
+    })
+    expect(refreshHistory).toHaveBeenCalledTimes(1)
+  })
+
+  it("opening a map that was already ready doesn't refresh History", async () => {
+    authGet.mockResolvedValue(READY)
+    renderAction({ ...OPEN, status: "ready" })
+    fireEvent.click(screen.getByRole("button", { name: "View map" }))
+    await waitFor(() => expect(onOpen).toHaveBeenCalled())
+    expect(refreshHistory).not.toHaveBeenCalled()
   })
 })

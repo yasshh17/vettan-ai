@@ -1071,10 +1071,21 @@ from database import supabase_client_v2 as sc
 
 class FakeQuery:
     def __init__(self, rows):
-        self.rows, self.op, self.values, self.filters = rows, "select", None, []
+        self.rows, self.op, self.values, self.filters, self.within = rows, "select", None, [], []
+        self.json_columns = {}
 
-    def select(self, *a):
+    def select(self, columns="*"):
+        for column in columns.split(","):
+            if "->" in column:
+                alias, path = column.strip().split(":")
+                self.json_columns[alias] = path.split("->")
         return self
+
+    def picked(self, row):
+        row = dict(row)
+        for alias, (column, key) in self.json_columns.items():
+            row[alias] = (row.get(column) or {}).get(key)
+        return row
 
     def insert(self, values):
         self.op, self.values = "insert", values
@@ -1092,6 +1103,10 @@ class FakeQuery:
         self.filters.append((key, value))
         return self
 
+    def in_(self, key, values):
+        self.within.append((key, values))
+        return self
+
     def limit(self, n):
         return self
 
@@ -1099,13 +1114,14 @@ class FakeQuery:
         if self.op == "insert":
             self.rows.append(dict(self.values))
             return NS(data=[self.values])
-        hits = [r for r in self.rows if all(str(r.get(k)) == str(v) for k, v in self.filters)]
+        hits = [r for r in self.rows if all(str(r.get(k)) == str(v) for k, v in self.filters)
+                and all(r.get(k) in vs for k, vs in self.within)]
         if self.op == "update":
             for r in hits:
                 r.update(self.values)
         if self.op == "delete":
             self.rows[:] = [r for r in self.rows if r not in hits]
-        return NS(data=[dict(r) for r in hits])
+        return NS(data=[self.picked(r) for r in hits])
 
 
 class FakeClient:
@@ -1621,6 +1637,15 @@ for row, expected in [
     check(f"a {age} {row['status']} row with {row['attempts']} tries reads {expected}",
           got == {"available": True, "reason": None, "status": expected}, str(got))
 
+PARTS = {"steps": [{"id": "1"}, {"id": "2"}],
+         "things_to_know": [{"kind": "gap"}, {"kind": "caveat"}, {"kind": "gap"}]}
+ready_row = {"status": "ready", "attempts": 1, "started_at": FRESH}
+check("a ready map says how many steps and gaps it has",
+      em.message_state(ANSWER, {A_ID}, {A_ID: {**ready_row, **PARTS}})
+      == {**OPEN, "status": "ready", "counts": {"steps": 2, "gaps": 2}})
+check("a map that isn't ready has no counts",
+      "counts" not in em.message_state(ANSWER, {A_ID}, {A_ID: {**ready_row, **PARTS, "status": "failed"}}))
+
 reset()
 for path in (f"/api/history/{SESSION}", f"/api/history/{SESSION}/messages"):
     em.ENABLED = False
@@ -1834,11 +1859,20 @@ states_db.client, states_db.is_connected = TablesClient(), True
 states_db.client.tables["message_sources"] = [{"session_id": SESSION, "message_id": A_ID},
                                               {"session_id": "other-session", "message_id": "other-answer"}]
 states_db.client.tables["evidence_maps"] = [{"session_id": SESSION, "message_id": A_ID, "status": "ready",
-                                             "attempts": 1, "started_at": FRESH}]
+                                             "attempts": 1, "started_at": FRESH, "map": PARTS}]
 states_db.owns_session = lambda session_id, user_id: True
 sourced, rows = states_db.evidence_map_states(SESSION, ALICE)
 check("the real read returns only this session's sourced answers and map rows",
       sourced == {A_ID} and set(rows) == {A_ID} and rows[A_ID]["status"] == "ready", f"{sourced} {rows}")
+check("the real read brings what a ready map's counts need",
+      em.message_state(ANSWER, sourced, rows).get("counts") == {"steps": 2, "gaps": 2}, str(rows))
+states_db.client.tables["evidence_maps"] += [
+    {"session_id": "building-session", "message_id": "b", "status": "building"},
+    {"session_id": "other-session", "message_id": "c", "status": "ready"},
+]
+check("only the listed chats with a finished map are marked",
+      states_db.sessions_with_maps([SESSION, "building-session", "no-map-session"]) == {SESSION})
+check("an empty history asks for no maps", states_db.sessions_with_maps([]) == set())
 states_db.owns_session = lambda session_id, user_id: False
 check("a session that isn't the user's, or was never saved, reads as not saved",
       states_db.evidence_map_states(SESSION, ALICE)[0] is None)
@@ -1852,8 +1886,34 @@ def broken_table(name):
 states_db.client.table = broken_table
 check("a failed read reads as not saved, not as an answer without sources",
       states_db.evidence_map_states(SESSION, ALICE)[0] is None)
+check("a failed read leaves the history unmarked", states_db.sessions_with_maps([SESSION]) == set())
 (main.research_stream, main.handle_followup_stream, main._persist_new_session,
  main._persist_followup, main._cached_session) = saved_stream
+
+RECENT = [{"id": SESSION, "query": "q", "created_at": FRESH}, {"id": "plain", "query": "q2", "created_at": FRESH}]
+db.get_recent_sessions = lambda user_id, limit=50: RECENT
+db.sessions_with_maps = lambda ids: {SESSION} & set(ids)
+listed = client.get("/api/history").json()["sessions"]
+check("history says which chats have a map", [s.get("has_map") for s in listed] == [True, False], str(listed))
+main._MAP_MARKS_TIMEOUT, marks_timeout = 0.05, getattr(main, "_MAP_MARKS_TIMEOUT", None)
+db.sessions_with_maps = lambda ids: time.sleep(1) or set(ids)
+
+
+# Timed inside the loop: TestClient closes its loop per request, which waits for the sleeping thread.
+async def timed_history():
+    asked_at = time.monotonic()
+    body = await main.get_history(limit=50, user=main.AuthedUser(id=ALICE, token="stub-token"))
+    return time.monotonic() - asked_at, body["sessions"]
+
+
+took, listed = asyncio.run(timed_history())
+check("a slow map read doesn't hold up the history",
+      took < 0.8 and len(listed) == 2 and all("has_map" not in s for s in listed), f"{took:.2f}s {listed}")
+main._MAP_MARKS_TIMEOUT = marks_timeout
+em.ENABLED = False
+listed = client.get("/api/history").json()["sessions"]
+check("flag off: history says nothing about maps", len(listed) == 2 and all("has_map" not in s for s in listed))
+em.ENABLED = True
 
 
 print("\n[12] A build says which stage it's really at")
