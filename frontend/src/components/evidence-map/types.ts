@@ -6,6 +6,7 @@ export interface EvidenceMapState {
   available: boolean
   reason: "followup" | "no_sources" | "not_saved" | null
   status: MapStatus | null
+  counts?: { steps: number; gaps: number }
 }
 
 export type StepStatus = "supported" | "partial" | "contradicted" | "conflicting" | "insufficient"

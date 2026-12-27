@@ -1280,7 +1280,12 @@ def message_state(message: Dict[str, Any], sourced: Optional[set], rows: Dict[st
         return {"available": False, "reason": "not_saved", "status": None}
     if message["id"] not in sourced:
         return {"available": False, "reason": "no_sources", "status": None}
-    return {"available": True, "reason": None, "status": map_status(rows.get(message["id"]), now)}
+    row = rows.get(message["id"])
+    state = {"available": True, "reason": None, "status": map_status(row, now)}
+    if state["status"] == "ready" and row.get("steps"):
+        gaps = [t for t in row.get("things_to_know") or [] if t.get("kind") == "gap"]
+        state["counts"] = {"steps": len(row["steps"]), "gaps": len(gaps)}
+    return state
 
 
 def moderation_text(built: Dict[str, Any]) -> str:

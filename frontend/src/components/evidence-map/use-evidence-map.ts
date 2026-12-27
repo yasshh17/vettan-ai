@@ -2,6 +2,7 @@
 
 import axios from "axios"
 import { useCallback, useEffect, useState } from "react"
+import { refreshHistory } from "@/lib/api"
 import { API_BASE_URL, RateLimitedError, UnauthenticatedError, authGet, authPost } from "@/lib/auth-fetch"
 import type { EvidenceMap, EvidenceMapState, MapResponse, MapStage } from "./types"
 
@@ -116,10 +117,12 @@ export function useEvidenceMap(sessionId: string, messageId: string, state: Evid
 
   const setCurrent = useCallback(
     (next: MapView) => {
+      const before = lastSeen.get(key)?.phase ?? state.status
+      if (next.phase === "ready" && before !== "ready") refreshHistory()
       lastSeen.set(key, next.phase === "checking" ? view("building") : next)
       setView(next)
     },
-    [key]
+    [key, state.status]
   )
 
   const fetchMap = useCallback(

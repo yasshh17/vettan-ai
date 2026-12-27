@@ -1202,13 +1202,22 @@ async def get_history(
         await _require_schema(db)
         if db and db.is_connected:
             sessions = await asyncio.to_thread(db.get_recent_sessions, user.id, limit=limit)
-            
+            mapped = None
+            if evidence_map.ENABLED:
+                try:
+                    mapped = await asyncio.wait_for(asyncio.to_thread(
+                        db.sessions_with_maps, [s["id"] for s in sessions]
+                    ), timeout=_MAP_MARKS_TIMEOUT)
+                except asyncio.TimeoutError:
+                    logger.warning("Reading which chats have maps timed out")
+
             formatted_sessions = [
                 {
                     "id": s["id"],
                     "query": s["query"],
                     "created_at": s["created_at"],
-                    "is_favorite": s.get("is_favorite", False)
+                    "is_favorite": s.get("is_favorite", False),
+                    **({} if mapped is None else {"has_map": s["id"] in mapped})
                 }
                 for s in sessions
             ]
@@ -1653,6 +1662,7 @@ _MAP_FAILED = "Couldn't build the map. You weren't charged."
 _NO_MAP = "Too little of this answer is backed by its sources to make a map. You weren't charged."
 _MAP_BUSY = "Another map is still being built. Try again in a minute."
 _STAGE_WRITE_TIMEOUT = 3.0
+_MAP_MARKS_TIMEOUT = 2.0
 _MAPS_UNAVAILABLE = "Evidence maps aren't available right now."
 _TOO_MANY_ATTEMPTS = "This map couldn't be built after 3 tries. You can try again in 24 hours."
 

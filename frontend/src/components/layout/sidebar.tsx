@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react'
 import useSWR from 'swr'
 import { Clock, MoreHorizontal, Star, Pencil, Trash2, SquarePen, Search, X, PanelLeft, Menu, Loader2, Check, AlertCircle } from "lucide-react"
 import { UserMenu } from "@/components/auth/user-menu"
+import { MapIcon } from "@/components/evidence-map/map-icon"
 import { HISTORY_URL } from '@/lib/api'
 import { authGet, authPatch, authDelete, withAuthRedirect } from '@/lib/auth-fetch'
 import { createClient } from '@/lib/supabase/client'
@@ -20,6 +21,7 @@ interface Session {
   query: string
   created_at: string
   is_favorite?: boolean
+  has_map?: boolean
 }
 
 interface SidebarProps {
@@ -292,6 +294,11 @@ const SessionItem = memo(function SessionItem({
         <div className="flex items-center gap-2 text-xs text-neutral-500 mb-1">
           <Clock className="h-3 w-3 flex-shrink-0" />
           <span>{formatTimeAgo(session.created_at)}</span>
+          {session.has_map && (
+            <span role="img" aria-label="Has an evidence map" className="ml-auto text-purple-400">
+              <MapIcon className="size-3.5" />
+            </span>
+          )}
         </div>
         <div className={`text-sm line-clamp-2 transition-colors ${isFavorite ? 'flex items-center gap-1.5' : ''} ${isActive ? 'text-neutral-100' : isHovered ? 'text-neutral-200' : 'text-neutral-400'}`}>
           {isFavorite && <Star className="w-3.5 h-3.5 text-yellow-500 fill-yellow-500 flex-shrink-0" />}
