@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from agent import europe_pmc
 from agent import research_pipeline as rp
 from utils.rate_limit import _env_bool, _env_float
 
@@ -47,6 +48,7 @@ MAX_REASON_CHARS = 200
 MAX_STEPS = 40
 MAX_THINGS = 12
 ABSTRACT_MAX_WORDS = 400
+MIN_PAPER_PAGE_WORDS = 100
 
 STATUSES = ("supported", "partial", "contradicted", "conflicting", "insufficient")
 CHECK_STATUSES = ("supported", "partial", "contradicted", "insufficient")
@@ -68,7 +70,7 @@ _TAGS = re.compile(r"<(\s*/?\s*(?:source|item|cited))", re.IGNORECASE)
 _MARKERS = str.maketrans({"\u27e6": "[", "\u27e7": "]"})
 
 _LINE = re.compile(r"[^\n]+")
-_SENTENCE_END = re.compile(r"[.!?][\"'\u201d\u2019)\]]*(?=\s+[A-Z0-9\"'\u201c\u2018(\[])")
+_SENTENCE_END = re.compile(r"(?<!\b[Ff]ig)(?<!\b[Ff]igs)(?<!\bvs)(?<!\bet al)(?<!\bEq)[.!?][\"'\u201d\u2019)\]]*(?=\s+[A-Z0-9\"'\u201c\u2018(\[])")
 _LIST_ITEM = re.compile(r"^(?:[-*\u2022\u2023\u25e6\u00b7]|\d{1,3}[.)])\s+\S")
 _MD_HEADING = re.compile(r"^#{1,6}\s+\S")
 _TABLE_RULE = re.compile(r"^[\s|:\-+]+$")
@@ -76,6 +78,9 @@ _KEY_VALUE = re.compile(r"^[^:]{1,40}:\s+\S")
 _CSV_COMMA = re.compile(r"[^\s\d],\S|\S,[^\s\d]")
 _CONTINUES = re.compile(r"^[a-z,;)]")
 _DIGIT = re.compile(r"\d")
+_FIGURE = re.compile(
+    r"\b((?i:Extended Data|Supp\w*\.?(?: Information)?|Appendix|Online|Additional|Web)\s+)?(?:Fig(?:ures?|s)?|FIG(?:URES?|S)?)\.?\s*"
+    r"(S?\d+[A-Za-z]?)(?![A-Za-z\d])(\s+(?:of|from|in)\s+ref\b|\s+(?:of|from)\s+[A-Z])?")
 _WORD = re.compile(r"\w")
 _NUMBER = re.compile(
     r"(?<![\w.])(?<![A-Za-z]-)([$\u00a3\u20ac]?)(\d+(?:,\d{3})*(?:\.\d+)?)"
@@ -246,32 +251,81 @@ async def _extract(urls: List[str]) -> Dict[str, str]:
     return pages
 
 
-async def read_pages(sources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    urls = [s["url"] for s in sources if s.get("url")][:20]
+async def _extract_or_none(urls: List[str]) -> Dict[str, str]:
     try:
-        pages = await _extract(urls) if urls else {}
+        return await _extract(urls) if urls else {}
     except Exception as e:
         logger.warning("Page extract failed: %s", type(e).__name__)
-        pages = {}
+        return {}
+
+
+def _is_arxiv(url: str) -> bool:
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return host == "arxiv.org" or host.endswith(".arxiv.org")
+
+
+def _paper_text(paper: Dict[str, Any], pages: List[Tuple[str, str]]) -> Tuple[Optional[str], str, bool]:
+    if paper["text"]:
+        return paper["text"], "full_text", True
+    if paper["free"]:
+        # A short page is a bot check or a summary, so the record's own abstract is better when there is one.
+        least = ABSTRACT_MAX_WORDS if paper["abstract"] else MIN_PAPER_PAGE_WORDS
+        full = [text for url, text in pages if len(text.split()) >= least and _read_as(url, text) == "full_text"]
+        if full:
+            return max(full, key=len), "full_text", False
+    return paper["abstract"], "abstract", True
+
+
+async def read_pages(sources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    urls = [s["url"] for s in sources if s.get("url")][:20]
+    pages, papers = await asyncio.gather(_extract_or_none(urls), europe_pmc.find_papers(_http(), urls))
+
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for i, source in enumerate(sources):
+        paper = (papers or {}).get(source.get("url") or "")
+        groups.setdefault(paper["key"] if paper else str(i), []).append(source)
 
     read = []
-    for i, source in enumerate(sources, 1):
-        url = source.get("url") or ""
-        page = pages.get(rp._url_key(url) or url)
-        if page:
-            text, truncated = _cap_words(page)
-            entry = {"read_as": _read_as(url, page), "page_read": True, "note": None}
+    for i, group in enumerate(groups.values(), 1):
+        links = [s.get("url") or "" for s in group]
+        url = links[0]
+        paper = (papers or {}).get(url)
+        fetched = [(u, page) for u in links if (page := pages.get(rp._url_key(u) or u))]
+        details: Dict[str, Any] = {"tavily_pages": len(fetched)}
+        if paper:
+            text, read_as, details["structured"] = _paper_text(paper, fetched)
+            details.update({k: paper[k] for k in ("kind", "published", "retracted") if paper[k]})
+            if len(links) > 1:
+                details["links"] = links
         else:
-            text, truncated = source.get("excerpt") or "", False
+            text, read_as = (fetched[0][1], _read_as(url, fetched[0][1])) if fetched else (None, "excerpt")
+            if _is_arxiv(url):
+                details["kind"] = "paper"
+            elif papers is not None or europe_pmc.paper_id(url) is None:
+                details["kind"] = "web_page"
+
+        entry = {"read_as": read_as, "page_read": True, "note": None}
+        truncated = False
+        if paper and paper["retracted"]:
+            text = ""
+        elif text:
+            text, truncated = _cap_words(text)
+        else:
+            text = next((s["excerpt"] for s in group if s.get("excerpt")), "")
             entry = {"read_as": "excerpt", "page_read": False, "note": PAGE_NOTE}
+            details["structured"] = False
         read.append({
             "id": f"S{i}",
             "url": url,
-            "title": source.get("title") or "",
+            "title": (paper or {}).get("title") or group[0].get("title") or "",
             "text": text,
             "truncated": truncated,
             "words": len(text.split()),
             **entry,
+            **details,
         })
     return read
 
@@ -316,22 +370,26 @@ def _cut_point(text: str, start: int, limit: int) -> int:
     return limit
 
 
-def split_units(text: str) -> List[Dict[str, Any]]:
+def split_units(text: str, structured: bool = False) -> List[Dict[str, Any]]:
+    """structured: europe_pmc.to_text wrote it, so headings and table rows are marked and nothing is guessed."""
     units: List[Dict[str, Any]] = []
     heading: Optional[str] = None
     columns: Optional[str] = None
     block = 0
-    in_table = False
+    in_table = caption = False
+
+    def is_row(line: str) -> bool:
+        return line.count("|") >= 2 if structured else _is_table_row(line)
 
     def add(start: int, end: int, kind: str) -> None:
         while end - start > MAX_UNIT_CHARS:
             cut = _cut_point(text, start, start + MAX_UNIT_CHARS)
             units.append({"start": start, "end": cut, "kind": kind, "heading": heading,
-                          "columns": columns, "block": block})
+                          "columns": columns, "block": block, "caption": caption})
             start = _skip_space(text, cut, end)
         if start < end:
             units.append({"start": start, "end": end, "kind": kind, "heading": heading,
-                          "columns": columns, "block": block})
+                          "columns": columns, "block": block, "caption": caption})
 
     lines: List[Tuple[int, int]] = []
     for m in _LINE.finditer(text):
@@ -341,7 +399,8 @@ def split_units(text: str) -> List[Dict[str, Any]]:
             end -= 1
         if start >= end:
             continue
-        if lines and _CONTINUES.match(text[start]) and not _is_table_row(text[lines[-1][0]:lines[-1][1]]):
+        if (not structured and lines and _CONTINUES.match(text[start])
+                and not _is_table_row(text[lines[-1][0]:lines[-1][1]])):
             lines[-1] = (lines[-1][0], end)
         else:
             lines.append((start, end))
@@ -349,7 +408,7 @@ def split_units(text: str) -> List[Dict[str, Any]]:
 
     for i, (start, end) in enumerate(lines):
         line = texts[i]
-        if _is_table_row(line):
+        if is_row(line):
             if _TABLE_RULE.match(line):
                 continue
             if not in_table:
@@ -364,7 +423,8 @@ def split_units(text: str) -> List[Dict[str, Any]]:
             continue
         prev = texts[i - 1] if i else None
         nxt = texts[i + 1] if i + 1 < len(texts) else None
-        if _is_heading(line, prev, nxt):
+        if line.startswith(("## ", "### ")) if structured else _is_heading(line, prev, nxt):
+            caption = structured and line.startswith("### ")
             heading, block = line.lstrip("#").strip()[:MAX_LABEL_CHARS], block + 1
             continue
         if _is_short_line(line):
@@ -716,7 +776,7 @@ SUPPORT_SCHEMA = {
 
 
 def index_pages(pages: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
-    return {p["id"]: split_units(p["text"]) for p in pages}
+    return {p["id"]: split_units(p["text"], p.get("structured", False)) for p in pages}
 
 
 def build_messages(
@@ -750,6 +810,11 @@ def _narrow(claim: str, text: str, units: List[Dict[str, Any]], first: int, last
             if score > best_score or (score == best_score and best and j - i < best[1] - best[0]):
                 best, best_score = (i, j), score
     return best
+
+
+def _figure(text: str) -> Optional[str]:
+    # "Supplementary Figure 3" and "Figure 2 of Smith" are not this paper's Figure 3 or 2.
+    return next((f"Figure {m.group(2)}" for m in _FIGURE.finditer(text) if not m.group(1) and not m.group(3)), None)
 
 
 def resolve_citation(
@@ -789,6 +854,8 @@ def resolve_citation(
         return None
     if all(u["kind"] == "short" for u in span) and not _DIGIT.search(text):
         return None
+    caption = span[0]["caption"]
+    figure = None if caption else _figure(text)
     return {
         "source_id": source_id,
         "sentences": [first, last],
@@ -796,6 +863,8 @@ def resolve_citation(
         "units": pieces,
         "heading": span[0]["heading"],
         "columns": span[0]["columns"],
+        **({"caption": True} if caption else {}),
+        **({"figure": figure} if figure else {}),
         **({"narrowed": True} if narrowed else {}),
     }
 
@@ -982,7 +1051,10 @@ def judge(label: str, quotes: List[Dict[str, Any]], check: Dict[str, str],
     if status == "insufficient":
         return None, reason, "check_insufficient"
     cited = " ".join(" ".join(x for x in (q.get("heading"), q.get("columns"), q["text"]) if x) for q in quotes)
-    if status in ("supported", "partial") and missing_numbers(label, cited):
+    # "Figure 3 caption" must not prove a claim about 3 patients.
+    counted = " ".join(" ".join(x for x in (None if q.get("caption") else q.get("heading"), q.get("columns"), q["text"])
+                                if x) for q in quotes)
+    if status in ("supported", "partial") and missing_numbers(label, counted):
         return None, reason, "number_not_in_text"
     if status == "supported":
         supporting = supporting_text(label, quotes)
@@ -1095,7 +1167,7 @@ def _token_cost(model: str, usage: Any) -> Optional[float]:
 
 
 def pages_cost(pages: List[Dict[str, Any]]) -> float:
-    return sum(1 for p in pages if p["page_read"]) / 5 * rp.TAVILY_USD_PER_SEARCH
+    return sum(p.get("tavily_pages", int(p["page_read"])) for p in pages) / 5 * rp.TAVILY_USD_PER_SEARCH
 
 
 async def _structured(model: str, messages: List[Dict[str, str]], name: str, schema: Dict[str, Any],
@@ -1202,6 +1274,9 @@ async def build_map(
     if read_here:
         pages = await read_pages(sources)
     pages_done = time.perf_counter()
+    all_pages, pages = pages, [p for p in pages if not p.get("retracted")]
+    if not pages:
+        raise MapBuildError("too_few_steps")
     if not any(p["page_read"] for p in pages):
         raise MapBuildError("pages_unavailable")
 
@@ -1228,15 +1303,18 @@ async def build_map(
     costs = [_token_cost(model, map_usage),
              _token_cost(SUPPORT_MODEL, support_usage) if support_usage else 0.0,
              _token_cost(SUPPORT_MODEL, dispute_usage) if dispute_usage else 0.0]
-    cost = None if None in costs else round(sum(costs) + (pages_cost(pages) if read_here else 0.0), 6)
+    cost = None if None in costs else round(sum(costs) + (pages_cost(all_pages) if read_here else 0.0), 6)
     built = {
-        "version": 2,
+        "version": 3,
         "model": model,
         "support_model": SUPPORT_MODEL,
         "built_at": datetime.now(timezone.utc).isoformat(),
         "sources": [
-            {k: p[k] for k in ("id", "url", "title", "read_as", "page_read", "note", "truncated", "words")}
-            for p in pages
+            {
+                **{k: p[k] for k in ("id", "url", "title", "read_as", "page_read", "note", "truncated", "words")},
+                **{k: p[k] for k in ("kind", "published", "links", "retracted") if p.get(k)},
+            }
+            for p in all_pages
         ],
         **checked,
         "usage": {

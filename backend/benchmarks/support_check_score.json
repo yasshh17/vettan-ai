@@ -1,9 +1,9 @@
 {
-  "code_sha256": "271c78c9f3e260d0a50c8aaaa023ffb050faeb1399aeace19f342ee9d23e531f",
+  "code_sha256": "b7e96b4d38eb077347cd2c699110e20d151745dfd0262e8519ae2f892268ba80",
   "model": "gpt-4.1",
   "repeats": 3,
   "true_claims": 45,
-  "true_passed": 41,
+  "true_passed": 42,
   "false_claims": 101,
   "false_passed": 101,
   "false_repeated": 0,
@@ -23,11 +23,6 @@
       "category": "true",
       "sentence": "Moderna mRNA-4157 + Keytruda — 49% reduction in melanoma recurrence (Phase 2b)",
       "claim": "mRNA-4157 with Keytruda reduces melanoma recurrence by 49%"
-    },
-    {
-      "category": "true",
-      "sentence": "With a median follow-up of 32 months, all four patients treated in the adjuvant setting remained recurrence-free, and two out of five patients with metastatic urothelial cancer achieved an objective response",
-      "claim": "All four patients treated in the adjuvant setting stayed recurrence-free"
     }
   ]
 }

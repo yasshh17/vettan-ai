@@ -171,8 +171,8 @@ One map per answer, with its build status.
 
 | | |
 |---|---|
-| Fields | `message_id`, `session_id`, `status`, `map` (steps, the source sentences they cite, source URLs and read details), `error` (a short code), `model`, `attempts`, `started_at`, `finished_at` |
-| Personal data | Indirectly, like `message_sources`. Full page text isn't stored, only the cited sentences |
+| Fields | `message_id`, `session_id`, `status`, `map` (steps, the source sentences they cite, source URLs and read details, and for research papers the type, journal, year and retraction from Europe PMC), `error` (a short code), `model`, `attempts`, `started_at`, `finished_at` |
+| Personal data | Indirectly, like `message_sources`. Full page text isn't stored, only the cited sentences. Building a map sends the sources' paper identifiers to Europe PMC, nothing about the person |
 | Legal basis | Contract (providing the evidence map) |
 | Retention | While the chat exists |
 | Deleted | With the message or chat (`on delete cascade`), and so with the account |

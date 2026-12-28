@@ -91,6 +91,39 @@ test("Try an example opens the published case with no backend call, and Back ret
   await expect(appInput(page)).toBeVisible()
 })
 
+for (const [name, size] of [
+  ["desktop", { width: 1440, height: 900 }],
+  ["phone", { width: 390, height: 844 }],
+] as const) {
+  test(`Sources opens on ${name}, works from the keyboard and gives way to a step's evidence`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await openApp(page)
+    await page.getByRole("button", { name: "Try an example" }).click()
+    const button = page.getByRole("button", { name: /^Sources/ })
+    const heading = page.getByRole("heading", { name: "1 of 3 sources used" })
+
+    await button.focus()
+    await page.keyboard.press("Enter")
+    await expect(heading).toBeVisible()
+    await expect(page.getByText("Quoted in 6 steps and 2 things to know")).toBeVisible()
+    await page.getByText("Found at 3 links").click()
+    await expect(page.locator("summary", { hasText: "Found at 3 links" }).locator("svg")).toHaveCSS("rotate", "90deg")
+    await expect(page.getByRole("link", { name: /^pmc\.ncbi\.nlm\.nih\.gov/ })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+
+    await page.keyboard.press("Escape")
+    await expect(heading).toHaveCount(0)
+    await expect(button).toBeFocused()
+
+    await button.click()
+    const step = page.getByRole("button", { name: /^Imaging suggested small bowel obstruction/ })
+    await step.click()
+    await expect(heading).toHaveCount(0)
+    await expect(page.getByText("Full text read")).toBeVisible()
+    await expect(step).toHaveCSS("border-top-color", "rgb(156, 144, 255)")
+  })
+}
+
 test("on a short phone every Try asking button can be reached, with nothing off to the side", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 667 })
   await openApp(page)

@@ -60,7 +60,7 @@ describe("EvidenceMapView layout", () => {
 
   it("counts steps without the things to know", () => {
     show(rag)
-    expect(screen.getByText("7 steps · 5 sources: 3 full text, 2 search excerpts")).toBeInTheDocument()
+    expect(screen.getByText("7 steps · 4 of 5 sources used: 3 web pages, 1 search excerpt")).toBeInTheDocument()
   })
 
   it("opens Things to know by default", () => {
@@ -169,21 +169,22 @@ describe("EvidenceMapView evidence", () => {
     show(rag)
     fireEvent.click(stepButton("Applications in healthcare"))
     const panel = screen.getByRole("complementary", { name: "Evidence" })
-    expect(within(panel).getByText(/Read from the search excerpt only/)).toBeInTheDocument()
+    expect(within(panel).getByText("Search excerpt only")).toBeInTheDocument()
   })
 
   it("says when a source was read only as an abstract (hand-made fixture)", () => {
     show(catHandMade)
     fireEvent.click(stepButton("Complications from intestinal blockage surgery"))
     const panel = screen.getByRole("complementary", { name: "Evidence" })
-    expect(within(panel).getByText(/Abstract only/)).toBeInTheDocument()
+    expect(within(panel).getByText("Abstract only")).toBeInTheDocument()
   })
 
-  it("shows a full-text source without a reading note", () => {
+  it("says a page was read when it wasn't only an excerpt or abstract", () => {
     show(rag)
     fireEvent.click(stepButton("Semantic similarity search"))
     const panel = screen.getByRole("complementary", { name: "Evidence" })
     expect(within(panel).queryByText(/excerpt only|Abstract only/)).toBeNull()
+    expect(within(panel).getAllByText("Page read").length).toBeGreaterThan(0)
     expect(within(panel).getAllByRole("link")[0]).toHaveAttribute("rel", "noopener noreferrer")
     expect(within(panel).getAllByRole("link")[0]).toHaveAttribute("target", "_blank")
   })

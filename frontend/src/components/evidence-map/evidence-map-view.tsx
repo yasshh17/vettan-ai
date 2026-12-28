@@ -1,14 +1,15 @@
 "use client"
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { type ElementType, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
-import { ChevronLeft, X } from "lucide-react"
+import { ChevronLeft, List, X } from "lucide-react"
 import { Dialog, DialogPortal, DialogTitle } from "@/components/ui/dialog"
 import { EvidencePanel } from "./evidence-panel"
 import { MapGroups, type Selection } from "./map-groups"
+import { mapSummary, SourcesPanel } from "./sources-panel"
 import { type Mark, MARK_LABEL, MarkSymbol } from "./status-mark"
 import { ThingsToKnow } from "./things-to-know"
-import type { EvidenceMap, MapSource } from "./types"
+import type { EvidenceMap } from "./types"
 
 export const DESKTOP = "(min-width: 1024px)"
 
@@ -22,22 +23,6 @@ export function useMedia(query: string): boolean {
     () => window.matchMedia?.(query).matches ?? false,
     () => false
   )
-}
-
-const READ_WORDS: [MapSource["read_as"], string, string][] = [
-  ["full_text", "full text", "full text"],
-  ["abstract", "abstract", "abstracts"],
-  ["excerpt", "search excerpt", "search excerpts"],
-]
-
-function summary(map: EvidenceMap): string {
-  const parts = READ_WORDS.flatMap(([kind, one, many]) => {
-    const n = map.sources.filter((s) => s.read_as === kind).length
-    return n ? [`${n} ${n === 1 ? one : many}`] : []
-  })
-  const steps = `${map.steps.length} ${map.steps.length === 1 ? "step" : "steps"}`
-  const sources = `${map.sources.length} ${map.sources.length === 1 ? "source" : "sources"}`
-  return `${steps} · ${sources}${parts.length ? `: ${parts.join(", ")}` : ""}`
 }
 
 const MARK_ORDER: Mark[] = ["supported", "partial", "contradicted", "conflicting", "insufficient", "gap"]
@@ -87,7 +72,7 @@ export function EvidenceMapView({ map, onClose, className = "", example = false 
     setSelected(selection)
     pickedRef.current = element
     if (panelRef.current) panelRef.current.scrollTop = 0
-    if (!isDesktop) {
+    if (!isDesktop && selection.kind !== "sources") {
       requestAnimationFrame(() =>
         element.scrollIntoView({ block: "nearest", behavior: reduceMotion ? "auto" : "smooth" })
       )
@@ -98,8 +83,15 @@ export function EvidenceMapView({ map, onClose, className = "", example = false 
     setSelected(null)
     pickedRef.current?.focus()
   }
+  const sourcesOpen = selected?.kind === "sources"
   const closePanelRef = useRef(closePanel)
   closePanelRef.current = closePanel
+
+  const panel = (close: ReactNode, Title?: ElementType) => {
+    if (!selected) return null
+    if (selected.kind === "sources") return <SourcesPanel map={map} Title={Title} close={close} />
+    return <EvidencePanel map={map} selection={selected} Title={Title} close={close} />
+  }
 
   return (
     <div
@@ -118,10 +110,20 @@ export function EvidenceMapView({ map, onClose, className = "", example = false 
             {example ? "Back" : "Back to answer"}
           </button>
           {example && (
-            <span className="ml-auto shrink-0 rounded-md border border-v-accent-line-2 px-1.5 text-xs font-medium leading-5 text-v-violet-300 lg:order-last lg:ml-0">
+            <span className="ml-auto shrink-0 rounded-md border border-v-accent-line-2 px-1.5 text-xs font-medium leading-5 text-v-violet-300 lg:order-1 lg:ml-0">
               Example
             </span>
           )}
+          <button
+            type="button"
+            aria-pressed={sourcesOpen}
+            onClick={(e) => (sourcesOpen ? closePanel() : select({ kind: "sources" }, e.currentTarget))}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-v-line-3 bg-v-surface-2 px-3 text-[13.5px] font-medium text-v-ink-1 hover:border-v-line-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-violet-400 aria-pressed:border-v-violet-400 aria-pressed:bg-v-wash lg:order-2 lg:ml-auto lg:min-h-9 ${example ? "" : "ml-auto"}`}
+          >
+            <List aria-hidden="true" className="size-4 text-v-violet-300" />
+            Sources
+            <span className="font-normal text-v-ink-2">{map.sources.length}</span>
+          </button>
           <h1
             id="evidence-map-title"
             ref={headingRef}
@@ -147,7 +149,7 @@ export function EvidenceMapView({ map, onClose, className = "", example = false 
             .
           </p>
         )}
-        <p className={`${example ? "mt-0.5" : "mt-1.5"} text-[13px] text-v-ink-3`}>{summary(map)}</p>
+        <p className={`${example ? "mt-0.5" : "mt-1.5"} text-[13px] text-v-ink-3`}>{mapSummary(map)}</p>
       </header>
 
       <div className="flex min-h-0 flex-1">
@@ -192,24 +194,20 @@ export function EvidenceMapView({ map, onClose, className = "", example = false 
         {isDesktop && (
           <aside
             ref={panelRef}
-            aria-label="Evidence"
+            aria-label={sourcesOpen ? "Sources" : "Evidence"}
             className="w-80 shrink-0 overflow-y-auto border-l border-v-line-2 bg-v-panel px-5 py-4"
           >
             {selected ? (
-              <EvidencePanel
-                map={map}
-                selection={selected}
-                close={
-                  <button
-                    type="button"
-                    onClick={closePanel}
-                    aria-label="Close evidence"
-                    className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-v-ink-3 hover:bg-v-surface-2 hover:text-v-ink-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-violet-400"
-                  >
-                    <X aria-hidden="true" className="size-4" />
-                  </button>
-                }
-              />
+              panel(
+                <button
+                  type="button"
+                  onClick={closePanel}
+                  aria-label={sourcesOpen ? "Close sources" : "Close evidence"}
+                  className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-v-ink-3 hover:bg-v-surface-2 hover:text-v-ink-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-violet-400"
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </button>
+              )
             ) : (
               <p className="text-[13px] leading-relaxed text-v-ink-3">
                 Pick a step to see the source passages behind it.
@@ -232,18 +230,12 @@ export function EvidenceMapView({ map, onClose, className = "", example = false 
               className="fixed inset-x-0 bottom-0 z-[70] max-h-[60vh] overflow-y-auto rounded-t-v-panel border-t border-v-line-3 bg-v-sheet px-4 pb-6 pt-2 shadow-v-panel outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom motion-reduce:animate-none"
             >
               <span aria-hidden="true" className="mx-auto mb-2 block h-1 w-9 rounded-full bg-v-line-hover" />
-              {selected && (
-                <EvidencePanel
-                  map={map}
-                  selection={selected}
-                  Title={DialogTitle}
-                  close={
-                    <DialogPrimitive.Close className="-mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-v-ink-3 hover:text-v-ink-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-violet-400">
-                      <X aria-hidden="true" className="size-4" />
-                      <span className="sr-only">Close</span>
-                    </DialogPrimitive.Close>
-                  }
-                />
+              {panel(
+                <DialogPrimitive.Close className="-mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-v-ink-3 hover:text-v-ink-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-violet-400">
+                  <X aria-hidden="true" className="size-4" />
+                  <span className="sr-only">Close</span>
+                </DialogPrimitive.Close>,
+                DialogTitle
               )}
             </DialogPrimitive.Content>
           </DialogPortal>

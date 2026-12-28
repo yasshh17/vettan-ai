@@ -1,6 +1,6 @@
 import type { ElementType, ReactNode } from "react"
 import type { Selection } from "./map-groups"
-import { StatusPill } from "./status-mark"
+import { MarkSymbol, StatusPill } from "./status-mark"
 import { KIND_LABEL } from "./things-to-know"
 import type { EvidenceMap, MapSource, Quote } from "./types"
 
@@ -13,33 +13,54 @@ export function safeUrl(raw: string): URL | null {
   }
 }
 
-const READ_NOTE: Record<MapSource["read_as"], string | null> = {
-  full_text: null,
-  abstract: "Abstract only",
-  excerpt: "Read from the search excerpt only",
+const KIND_TAG: Record<NonNullable<MapSource["kind"]>, string> = {
+  case_report: "Case report",
+  paper: "Paper",
+  web_page: "Web page",
 }
 
-function SourceLine({ source }: { source?: MapSource }) {
-  if (!source) return null
+export const isPaper = (source: MapSource) => source.kind === "case_report" || source.kind === "paper"
+
+function readLabel(source: MapSource): string {
+  if (source.read_as === "excerpt") return "Search excerpt only"
+  if (source.read_as === "abstract") return "Abstract only"
+  return isPaper(source) ? "Full text read" : "Page read"
+}
+
+export function SourceHead({ source }: { source: MapSource }) {
   const url = safeUrl(source.url)
-  const note = READ_NOTE[source.read_as]
-  const where = [url?.hostname.replace(/^www\./, ""), note].filter(Boolean).join(" · ")
+  const where = source.published || url?.hostname.replace(/^www\./, "")
   return (
-    <div className="mt-1.5 space-y-0.5 text-xs leading-snug">
-      {url ? (
-        <a
-          href={url.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="rounded-sm text-v-violet-300 hover:text-v-violet-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-violet-400"
-        >
-          {source.title} <span aria-hidden="true">↗</span>
-          <span className="sr-only">(opens in a new tab)</span>
-        </a>
-      ) : (
-        <p className="text-v-ink-2">{source.title}</p>
-      )}
-      {where && <p className="text-v-ink-4">{where}</p>}
+    <div className="[overflow-wrap:anywhere]">
+      <p className="text-[13.5px] font-medium leading-snug text-v-ink-2">
+        {url ? (
+          <a
+            href={url.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-sm text-v-violet-300 hover:text-v-violet-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-violet-400"
+          >
+            {source.title} <span aria-hidden="true">↗</span>
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+        ) : (
+          source.title
+        )}
+      </p>
+      {where && <p className="mt-0.5 text-[12.5px] leading-snug text-v-ink-3">{where}</p>}
+      <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] leading-snug text-v-ink-body">
+        {source.kind && (
+          <span className="rounded-md border border-v-line-3 px-1.5 text-xs font-medium leading-5">{KIND_TAG[source.kind]}</span>
+        )}
+        {source.retracted ? (
+          <span className="inline-flex items-center gap-1.5">
+            <MarkSymbol mark="contradicted" />
+            Retracted
+          </span>
+        ) : (
+          <span>{readLabel(source)}</span>
+        )}
+      </p>
     </div>
   )
 }
@@ -112,43 +133,62 @@ function Passage({ quote, named }: { quote: Quote; named?: string }) {
   )
 }
 
+function locator(quote: Quote, source?: MapSource): string {
+  if (source?.read_as === "excerpt") return "From the search excerpt"
+  return [quote.heading, quote.figure].filter(Boolean).join(" · ")
+}
+
 function Quotes({ quotes, sources, named }: { quotes: Quote[]; sources: Map<string, MapSource>; named?: string }) {
+  const ids = [...new Set(quotes.map((quote) => quote.source_id))]
   return (
     <ul className="space-y-3">
-      {quotes.map((quote, i) => (
-        <li key={i}>
-          <figure>
-            {quote.heading && <p className="mb-1 text-xs text-v-ink-4">{quote.heading}</p>}
-            {quote.columns && <p className="mb-1 text-xs text-v-ink-4">{cells(quote.columns)}</p>}
-            <div className="rounded-[10px] border border-v-line-2 bg-v-surface-1 px-3 py-2.5">
-              <Passage quote={quote} named={named} />
-              <figcaption>
-                <SourceLine source={sources.get(quote.source_id)} />
-              </figcaption>
-            </div>
-          </figure>
-        </li>
-      ))}
+      {ids.map((id) => {
+        const source = sources.get(id)
+        return (
+          <li key={id} className="rounded-[10px] border border-v-line-2 bg-v-surface-1 px-3 py-2.5">
+            {source && <SourceHead source={source} />}
+            <ul className={`space-y-3.5 ${source ? "mt-3 border-t border-v-line-2 pt-3" : ""}`}>
+              {quotes
+                .filter((quote) => quote.source_id === id)
+                .map((quote, i) => {
+                  const where = locator(quote, source)
+                  return (
+                    <li key={i}>
+                      {where && <p className="mb-1 text-[12.5px] leading-snug text-v-ink-2">{where}</p>}
+                      {quote.columns && <p className="mb-1 text-xs text-v-ink-4">{cells(quote.columns)}</p>}
+                      <Passage quote={quote} named={named} />
+                    </li>
+                  )
+                })}
+            </ul>
+          </li>
+        )
+      })}
     </ul>
+  )
+}
+
+export const PANEL_TITLE = "text-xl font-bold leading-tight text-v-ink-1 [overflow-wrap:anywhere]"
+
+export function PanelHead({ text, close }: { text: string; close?: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2">
+      <p className="flex-1 text-xs font-medium uppercase tracking-[0.08em] text-v-ink-3">{text}</p>
+      {close}
+    </div>
   )
 }
 
 interface EvidencePanelProps {
   map: EvidenceMap
-  selection: Selection
+  selection: Exclude<Selection, { kind: "sources" }>
   Title?: ElementType
   close?: ReactNode
 }
 
 export function EvidencePanel({ map, selection, Title = "h2", close }: EvidencePanelProps) {
   const sources = new Map(map.sources.map((s) => [s.id, s]))
-  const head = (text: string) => (
-    <div className="flex items-center gap-2">
-      <p className="flex-1 text-xs font-medium uppercase tracking-[0.08em] text-v-ink-3">{text}</p>
-      {close}
-    </div>
-  )
-  const titleClass = "text-xl font-bold leading-tight text-v-ink-1 [overflow-wrap:anywhere]"
+  const head = (text: string) => <PanelHead text={text} close={close} />
   const reasonClass = "text-[13.5px] leading-normal text-v-ink-2"
 
   if (selection.kind === "step") {
@@ -159,7 +199,7 @@ export function EvidencePanel({ map, selection, Title = "h2", close }: EvidenceP
     return (
       <div className="space-y-3 font-v-sans">
         {head(`Step ${onScreen.indexOf(step) + 1} of ${onScreen.length}${group ? ` · ${group.title}` : ""}`)}
-        <Title className={titleClass}>{step.label}</Title>
+        <Title className={PANEL_TITLE}>{step.label}</Title>
         <div className="flex flex-col items-start gap-1.5">
           <StatusPill mark={step.status} />
           <p className={reasonClass}>{step.reason}</p>
@@ -174,7 +214,7 @@ export function EvidencePanel({ map, selection, Title = "h2", close }: EvidenceP
   return (
     <div className="space-y-3 font-v-sans">
       {head(`Things to know · ${KIND_LABEL[thing.kind]}`)}
-      <Title className={titleClass}>{thing.label}</Title>
+      <Title className={PANEL_TITLE}>{thing.label}</Title>
       {thing.kind === "gap" && (
         <div className="flex flex-col items-start gap-1.5">
           <StatusPill mark="gap" />

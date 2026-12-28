@@ -173,6 +173,9 @@ jobs:
       - name: Answer structure tests
         run: python tests/test_answer_structure.py
 
+      - name: Europe PMC tests
+        run: python tests/test_europe_pmc.py
+
       - name: Stream cancellation tests
         run: python tests/test_stream_cancel.py
 
