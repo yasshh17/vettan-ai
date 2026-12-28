@@ -137,6 +137,9 @@ jobs:
       - name: Evidence map tests
         run: python tests/test_evidence_map.py
 
+      - name: Evidence map score is current and passing
+        run: python tests/test_support_check_score.py
+
       - name: Decomposition year tests
         run: python tests/test_decomposition_year.py
 

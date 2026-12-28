@@ -120,6 +120,7 @@ keeping production credentials off this machine (the local `.env` files point at
 | Harness evals | repo root: `python3 .claude/evals/test_evals.py` |
 | Frontend | `frontend/`: `npx tsc --noEmit` and `npm test` |
 | Voice eval | `frontend/`: `npm run eval:voice` (its dev split also runs in `npm test`). Recording and import steps: `frontend/evals/voice/README.md` |
+| Evidence map eval | `backend/`: `./venv/bin/python benchmarks/support_check_eval.py`. Required when `agent/evidence_map.py` or the eval changes; commit the `support_check_score.json` it writes. Calls OpenAI with your key, costs about $0.70 and takes a few minutes |
 | Landing journeys | `frontend/`: `npx playwright test` |
 | Auth journeys | `frontend/`: `node e2e/auth/stack.mjs start`, `npx playwright test -c playwright.auth.config.ts`, `node e2e/auth/stack.mjs stop`. Its ports (2532x) don't clash with a dev Supabase (5432x) |
 
@@ -346,6 +347,50 @@ after the same privacy review as any dev import. The baseline only changes throu
 `npm run eval:voice -- --update-baseline`, which refuses to write from a failing run, and that diff
 shows in the PR.
 
+### The evidence map eval
+
+The map's support check is a model judging claims, so unit tests can't say how often it's right.
+`benchmarks/support_check_eval.py` gives it 146 claims whose answers are known, three times each,
+and counts a claim only if all three runs are right, because a user sees one run and needs that one
+to be correct.
+
+| Claims | Mark |
+|---|---|
+| 101 false or overstated | At most 1 ever marked Supported, and none in two or more of its three runs |
+| 45 true | At least 80% marked Supported every time |
+
+The allowance of one is for chance. A false claim that is Supported in most of its runs is a blind
+spot, so it fails on its own.
+
+The check works in two passes. All of a map's claims are judged in one call, then each Supported one
+is asked again by itself, and it stays Supported only if both agree. For each claim the model writes
+what the text says and what the claim changed before it picks a status. Each part is there because the
+eval failed without it. On the 136 claims that all three versions ran:
+
+| Version | False claims right | True claims right |
+|---|---|---|
+| gpt-4.1, one call | 92 of 94 | 42 of 42 |
+| Second call with the Supported claims together | 92 of 94 | 38 of 42 |
+| Second call for each Supported claim alone | 94 of 94 | 38 of 42 |
+
+With ten new claims added, the last version scored 101 of 101 and 41 of 45. That's the saved score.
+
+gpt-4.1-mini, with the same instructions, passed claims whose dropped condition it had just written
+down, so the check uses gpt-4.1. The price is a stricter check: it calls some true claims Partial for
+leaving out a detail such as the trial phase. If a solo call fails twice, the whole map fails and the
+charge is refunded, so an unchecked step is never shown.
+
+Ten of the claims are held out, seven false and three true. They're written and confirmed by a person before the checker changes,
+and they aren't run while it's being changed. Once a held-out claim has influenced the checker, move it
+to `PARTS_CASES` and write new ones, or the score only shows that the checker learned the test.
+
+A full run that passes writes `benchmarks/support_check_score.json` with a hash of `evidence_map.py`
+and the eval. CI fails when that hash doesn't match the code, so a change to either can't merge
+without a new score. CI never calls OpenAI and needs no key.
+
+If a run fails, look at the claims it names. Running it again until it passes defeats the mark. The
+score file names every missed claim, so check it even when the run passes.
+
 ## Limitations
 
 - The hook reads command text. It catches mistakes and won't stop someone trying to get around it.
@@ -360,6 +405,14 @@ shows in the PR.
 - Nothing yet exercises the research flow end to end against a real model outside staging; the
   e2e suites answer research requests themselves so nothing paid runs. The staging smoke test is
   the only real-model journey.
+- The evidence map score is reported by whoever ran it. CI proves it belongs to this code, not that
+  nobody edited the numbers. The hash covers `evidence_map.py` and the eval, so a change to the
+  OpenAI client in `research_pipeline.py`, or to the model behind the same name, doesn't ask for a
+  new one. Disputes are printed but have no mark.
+- 101 of 101 is one run on short claims, mostly with one cited sentence each. It doesn't mean the check
+  is never wrong, and it says nothing about whether the source itself is right. Real maps are harder:
+  their claims share a topic, and some come from table rows or several passages. Caveats and
+  conflicting steps aren't scored, and a reversed claim marked Partial is printed but doesn't fail.
 - No linter runs in CI (no ESLint or Ruff). Worth adding separately; it would flag existing code.
 - The harness score is observational. Past sessions can't be replayed against a changed harness, so
   it shows drift from one session to the next and never proves a change caused it. Proving that
