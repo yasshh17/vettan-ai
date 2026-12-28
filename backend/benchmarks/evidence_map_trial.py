@@ -156,7 +156,7 @@ def review(rows, out):
         "# Evidence map review",
         "",
         f"One run per question, chosen before the trial ran: {REVIEW_RUN[0]}, run {REVIEW_RUN[1]}. "
-        "Statuses and reasons come from the support check (gpt-4.1-mini). Fill in My verdict.",
+        f"Statuses and reasons come from the support check ({em.SUPPORT_MODEL}). Fill in My verdict.",
         "",
     ]
     for row in rows:

@@ -762,17 +762,17 @@ check("  ...then the code rules: a step that drops the source's 'some' is Partia
 check("  ...ordered groups and no arrows in the response",
       body["map"]["group_order"] == "ordered" and "arrows" not in body["map"], str(list(body["map"])))
 saved_map = db.maps[A_ID]["map"]
-check("  ...the check ran once on gpt-4.1-mini", calls["support_check"] == 1 and saved_map["support_model"] == "gpt-4.1-mini")
+check("  ...the check ran once together, then once for each of the 3 Supported steps", calls["support_check"] == 4 and saved_map["support_model"] == em.SUPPORT_MODEL)
 check("  ...sources say how each was read",
       [s["read_as"] for s in body["map"]["sources"]] == ["full_text", "abstract"], str(body["map"]["sources"]))
-check("  ...the saved cost includes the support check",
-      saved_map["cost_usd"] is not None and saved_map["usage"]["support"]["input_tokens"] == 400
+check("  ...the saved cost includes every support check",
+      saved_map["cost_usd"] is not None and saved_map["usage"]["support"]["input_tokens"] == 1600
       and "support" in saved_map["timing_ms"], str(saved_map["usage"]))
 
 r = post()
 check("asking again returns the saved map", r.status_code == 200 and r.json()["status"] == "ready")
 check("  ...with no second charge or build",
-      len(store.reserved) == 1 and calls["evidence_map"] == 1 and calls["support_check"] == 1)
+      len(store.reserved) == 1 and calls["evidence_map"] == 1 and calls["support_check"] == 4)
 r = get()
 check("GET returns the ready map", r.status_code == 200 and r.json()["map"]["title"] == "How RAG works")
 
@@ -2001,6 +2001,61 @@ r = post()
 db.set_evidence_map_stage, em.BUILD_TIMEOUT = real_stage, real_timeout
 check("  ...nor does one that hangs", r.status_code == 200 and r.json()["status"] == "ready", r.text[:120])
 
+
+print("\n[13] The support check compares before it decides")
+
+item = em.SUPPORT_SCHEMA["properties"]["items"]["items"]
+check("the comparison is written before the status",
+      list(item["properties"]) == ["id", "text_says", "differences", "misleads", "status", "reason"],
+      str(list(item["properties"])))
+check("  ...and every field is required, as strict mode needs", item["required"] == list(item["properties"]))
+check("the support model has a price, so a map's cost is known", em.SUPPORT_MODEL in em.PRICES_PER_1M)
+
+print("\n[14] Supported needs two checks that agree")
+
+ITEMS = [{"id": f"step:{n}", "claim": f"Claim {n}", "quotes": [{"text": "A sentence.", "heading": None, "columns": None}]}
+         for n in "abcd"]
+
+
+def two_checks(first, alone):
+    asked = []
+
+    async def fake(model, messages, name, schema, max_tokens):
+        ids = re.findall(r'<item id="step:([^"]+)">', messages[1]["content"])
+        asked.append("".join(ids))
+        answers = first if len(asked) == 1 else alone
+        if answers.get(ids[0]) == "error" or (answers.get(ids[0]) == "error once" and asked.count(ids[0]) == 1):
+            raise em.MapBuildError("model_error")
+        answers = {k: v.replace("error once", "supported") for k, v in answers.items()}
+        return ({"items": [{"id": f"step:{k}", "status": answers[k], "reason": f"{len(ids)} asked: {answers[k]}"}
+                           for k in ids if k in answers]},
+                NS(prompt_tokens=100, completion_tokens=10))
+
+    real, em._structured = em._structured, fake
+    try:
+        results, usage = asyncio.run(em.check_support(ITEMS))
+    finally:
+        em._structured = real
+    return results, usage, asked
+
+
+first = {"a": "supported", "b": "supported", "c": "partial", "d": "supported"}
+results, usage, asked = two_checks(first, {"a": "supported", "b": "partial", "d": "insufficient"})
+check("each Supported claim is asked again on its own", asked == ["abcd", "a", "b", "d"], str(asked))
+check("two Supported answers stay Supported", results["step:a"]["status"] == "supported", str(results))
+check("  ...anything else the second time is Partial, with the second reason",
+      results["step:b"] == {"status": "partial", "reason": "1 asked: partial"}
+      and results["step:d"] == {"status": "partial", "reason": "1 asked: insufficient"}, str(results))
+check("  ...and other first answers are kept", results["step:c"]["reason"] == "4 asked: partial", str(results))
+check("  ...every call counts towards the cost", (usage.prompt_tokens, usage.completion_tokens) == (400, 40), str(usage))
+results, _, asked = two_checks({"a": "partial", "b": "partial", "c": "partial", "d": "insufficient"}, {})
+check("nothing Supported means no second call", asked == ["abcd"] and len(results) == 4, str(asked))
+results, _, _ = two_checks(first, {"a": "supported", "b": "error"})
+check("a second check that fails or doesn't answer counts as unchecked, not Supported",
+      set(results) == {"step:a", "step:c"}, str(results))
+results, _, asked = two_checks(first, {"a": "supported", "b": "error once", "d": "supported"})
+check("  ...after one retry, so a brief error doesn't fail the map",
+      results["step:b"]["status"] == "supported" and asked.count("b") == 2, str(asked))
 
 print()
 if failures:
