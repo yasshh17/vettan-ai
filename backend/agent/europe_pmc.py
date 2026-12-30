@@ -1,4 +1,4 @@
-"""Looks up an answer's sources in Europe PMC: what each paper is, whether it was retracted, and its text."""
+"""Looks up an answer's sources in Europe PMC, and reads open-access papers from PMC's copies on AWS."""
 import asyncio
 import html
 import logging
@@ -12,10 +12,13 @@ import httpx
 logger = logging.getLogger(__name__)
 
 API = "https://www.ebi.ac.uk/europepmc/webservices/rest"
-TIME_LIMIT = 25.0
+COPIES = "https://pmc-oa-opendata.s3.amazonaws.com"
+TIME_LIMIT = 10.0
 MAX_XML_BYTES = 5_000_000
 MAX_TABLE_ROWS = 2000
 MAX_TEXT_CHARS = 1_000_000
+
+_COPY_VERSION = re.compile(r"<Prefix>PMC\d+\.(\d+)/</Prefix>")
 
 PaperId = Tuple[str, str]
 
@@ -154,15 +157,35 @@ async def _lookup(client: httpx.AsyncClient, ids: Dict[str, PaperId]) -> Dict[st
     return {url: records[pid] for url, pid in ids.items() if pid in records}
 
 
-async def _full_text(client: httpx.AsyncClient, pmcid: str) -> Optional[str]:
+async def _download(client: httpx.AsyncClient, url: str) -> Optional[str]:
     xml = bytearray()
-    async with client.stream("GET", f"{API}/{pmcid}/fullTextXML") as response:
+    async with client.stream("GET", url) as response:
         response.raise_for_status()
         async for chunk in response.aiter_bytes():
             xml += chunk
             if len(xml) > MAX_XML_BYTES:
                 return None
     return await asyncio.to_thread(to_text, bytes(xml))
+
+
+async def _newest_copy(client: httpx.AsyncClient, pmcid: str) -> Optional[str]:
+    response = await client.get(f"{COPIES}/", params={"list-type": "2", "delimiter": "/", "prefix": f"{pmcid}."})
+    response.raise_for_status()
+    versions = [int(v) for v in _COPY_VERSION.findall(response.text)]
+    if not versions:
+        return None
+    name = f"{pmcid}.{max(versions)}"
+    return f"{COPIES}/{name}/{name}.xml"
+
+
+async def _full_text(client: httpx.AsyncClient, pmcid: str) -> Optional[str]:
+    # PMC's copies on AWS take under a second; Europe PMC's full text can take 20 or fail for hours.
+    try:
+        if (url := await _newest_copy(client, pmcid)) and (text := await _download(client, url)):
+            return text
+    except Exception as e:
+        logger.warning("PMC copy failed: %s", type(e).__name__)
+    return await _download(client, f"{API}/{pmcid}/fullTextXML")
 
 
 async def find_papers(client: httpx.AsyncClient, urls: List[str],
@@ -399,7 +422,7 @@ def _float_lines(node: ET.Element) -> Tuple[str, List[str]]:
     caption = _sentence(_text(node.find("caption")))
     if node.tag == "fig":
         m = _FIGURE_LABEL.match(label)
-        return f"Figure {m.group(1)} caption" if m else f"{label or 'Figure'} caption", [caption]
+        return f"Figure {m.group(1)} caption" if m else f"{label.rstrip('.:') or 'Figure'} caption", [caption]
     m = _TABLE_LABEL.match(label)
     lines = [caption]
     for n, table in enumerate(node.iter("table")):
@@ -464,7 +487,8 @@ def to_text(xml: bytes) -> Optional[str]:
         walk(group, "Box")
     # Captions and tables go last, so the word limit cuts them before the paper's own text.
     size = 0
-    for node in floats:
+    # eLife puts supplementary figures inside the figure they belong to.
+    for node in (inner for outer in floats for inner in outer.iter() if inner.tag in _FLOATS):
         heading, content = _float_lines(node)
         size += sum(map(len, content))
         if size > MAX_TEXT_CHARS:

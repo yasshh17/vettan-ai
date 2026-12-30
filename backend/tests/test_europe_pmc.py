@@ -273,6 +273,10 @@ boxed = ep.to_text(b"<article><body><p>A.</p></body><floats-group><boxed-text><c
                    b"</fig-group></floats-group></article>")
 check("a box at the end of the file is kept",
       boxed == "## Main text\nA.\n## Box\nKey points\nRest helps.\n### Figure 1 caption\nA cat.", boxed)
+nested = ep.to_text(b"<article><body><p>A.</p><fig><label>Figure 1.</label><caption><p>Cats.</p></caption><p><fig><label>Figure 1"
+                    b"\xe2\x80\x94figure supplement 1.</label><caption><p>Kittens.</p></caption></fig></p></fig></body></article>")
+check("a figure inside a figure keeps its caption",
+      nested == "## Main text\nA.\n### Figure 1 caption\nCats.\n### Figure 1\u2014figure supplement 1 caption\nKittens.", nested)
 check("a recommendation's title, a list's title and an image formula are kept",
       body("<statement><label>Recommendation 1</label><title>Give 5 mg</title><p>Daily.</p></statement>"
            "<list><title>Signs</title><list-item><p>Fever</p></list-item></list><disp-formula><graphic/></disp-formula>")
@@ -323,7 +327,7 @@ WEB = "https://example.org/cats"
 sent = []
 
 
-def find(urls, search=200, xml=200, delay=0.0, search_delay=0.0, time_limit=5.0):
+def find(urls, search=200, xml=200, delay=0.0, search_delay=0.0, time_limit=5.0, versions=("1",), bucket=200, copy=XML):
     sent.clear()
 
     async def handler(request):
@@ -332,6 +336,11 @@ def find(urls, search=200, xml=200, delay=0.0, search_delay=0.0, time_limit=5.0)
             await asyncio.sleep(search_delay)
             return httpx.Response(search, json={"resultList": {"result": RECORDS}})
         await asyncio.sleep(delay)
+        if request.url.host == "pmc-oa-opendata.s3.amazonaws.com":
+            if request.url.path == "/":
+                found = "".join(f"<CommonPrefixes><Prefix>PMC11074407.{v}/</Prefix></CommonPrefixes>" for v in versions)
+                return httpx.Response(200, text=f"<ListBucketResult><Prefix>PMC11074407.</Prefix>{found}</ListBucketResult>")
+            return httpx.Response(bucket, content=copy.encode())
         return httpx.Response(xml, content=XML.encode())
 
     async def run():
@@ -344,9 +353,9 @@ def find(urls, search=200, xml=200, delay=0.0, search_delay=0.0, time_limit=5.0)
 papers = find([CAT_DOI, CAT_PMC, DOG, PRE, UNKNOWN, WEB])
 check("only links with a record come back", set(papers) == {CAT_DOI, CAT_PMC, DOG, PRE}, str(set(papers)))
 check("two links to one paper share one record", papers[CAT_DOI] is papers[CAT_PMC])
-check("  ...and one full text", [r.url.path.rsplit("/", 2)[-2:] for r in sent[1:]] == [["PMC11074407", "fullTextXML"]],
+check("  ...and one full text, from PMC's own copy", [r.url.path for r in sent[1:]] == ["/", "/PMC11074407.1/PMC11074407.1.xml"],
       str(sent))
-check("  ...asked for in one search", len(sent) == 2 and "example.org" not in str(sent[0].url))
+check("  ...asked for in one search", "example.org" not in str(sent[0].url))
 cat = papers[CAT_DOI]
 check("the record gives kind, title and journal",
       (cat["kind"], cat["title"], cat["published"])
@@ -371,10 +380,19 @@ check("a journal is named without its library suffix", papers[DOG]["published"] 
       str(papers[DOG]["published"]))
 check("a preprint is a paper with its server",
       (papers[PRE]["kind"], papers[PRE]["published"]) == ("paper", "bioRxiv \u00b7 2020"), str(papers[PRE]))
-check("every request goes to Europe PMC", {r.url.host for r in sent} == {"www.ebi.ac.uk"})
+check("only Europe PMC and PMC's copies are called",
+      {r.url.host for r in sent} == {"www.ebi.ac.uk", "pmc-oa-opendata.s3.amazonaws.com"})
+check("  ...and PMC is told only the paper's number",
+      [dict(r.url.params) for r in sent[1:]] == [{"list-type": "2", "delimiter": "/", "prefix": "PMC11074407."}, {}])
+find([CAT_DOI], versions=("9", "10", "2"))
+check("the newest version of a paper is read", sent[-1].url.path == "/PMC11074407.10/PMC11074407.10.xml", str(sent[-1].url))
+for label, broken in [("isn't there", {"versions": ()}), ("fails", {"bucket": 503}), ("is damaged", {"copy": "<article><body>"}),
+                      ("has no text", {"copy": "<article><front/></article>"})]:
+    check(f"when PMC's copy {label}, Europe PMC's is used",
+          find([CAT_DOI], **broken)[CAT_DOI]["text"] == got and sent[-1].url.path.endswith("/PMC11074407/fullTextXML"))
 check("no paper links means no request", find([WEB]) == {} and not sent)
 check("a failed search gives None", find([CAT_DOI], search=503) is None)
-failed = find([CAT_DOI], xml=500)
+failed = find([CAT_DOI], xml=500, bucket=500)
 check("a failed full text keeps the record", failed[CAT_DOI]["text"] is None and failed[CAT_DOI]["abstract"])
 check("a full text over the limit is dropped",
       (lambda cap: (setattr(ep, "MAX_XML_BYTES", 100), find([CAT_DOI])[CAT_DOI]["text"],
