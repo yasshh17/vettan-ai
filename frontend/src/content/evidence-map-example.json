@@ -1,46 +1,23 @@
 {
- "version": 2,
+ "version": 3,
  "built_at": "2026-12-26T19:20:13.669969+00:00",
  "sources": [
   {
    "id": "S1",
-   "url": "https://www.frontiersin.org/journals/veterinary-science/articles/10.3389/fvets.2024.1358797/pdf",
-   "title": "Case report: Small bowel obstruction secondary to congenital transmesenteric internal hernia in a cat",
-   "read_as": "excerpt",
-   "page_read": false,
-   "note": "Page couldn't be read; used the search excerpt",
-   "truncated": false,
-   "words": 215
-  },
-  {
-   "id": "S2",
-   "url": "https://www.frontiersin.org/journals/veterinary-science/articles/10.3389/fvets.2024.1358797/full",
-   "title": "Frontiers | Case report: Small bowel obstruction secondary to congenital transmesenteric internal hernia in a cat",
-   "read_as": "full_text",
-   "page_read": true,
-   "note": null,
-   "truncated": false,
-   "words": 2300
-  },
-  {
-   "id": "S3",
-   "url": "https://www.petvetcarecenters.com/site/blog/2021/04/30/cat-hernia-symptoms-surgery-types",
-   "title": "Signs That Your Cat May Be Suffering From Hypothyroidism | PetVet Care Centers | General, Specialist & Emergency Vets",
-   "read_as": "excerpt",
-   "page_read": false,
-   "note": "Page couldn't be read; used the search excerpt",
-   "truncated": false,
-   "words": 153
-  },
-  {
-   "id": "S4",
    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11074407",
-   "title": "Case report: Small bowel obstruction secondary to congenital transmesenteric internal hernia in a cat",
+   "title": "Small bowel obstruction secondary to congenital transmesenteric internal hernia in a cat",
    "read_as": "full_text",
    "page_read": true,
    "note": null,
    "truncated": false,
-   "words": 2424
+   "words": 2424,
+   "kind": "case_report",
+   "published": "Frontiers in Veterinary Science · 2024",
+   "links": [
+    "https://pmc.ncbi.nlm.nih.gov/articles/PMC11074407",
+    "https://www.frontiersin.org/journals/veterinary-science/articles/10.3389/fvets.2024.1358797/full",
+    "https://www.frontiersin.org/journals/veterinary-science/articles/10.3389/fvets.2024.1358797/pdf"
+   ]
   },
   {
    "id": "S5",
@@ -50,7 +27,19 @@
    "page_read": true,
    "note": null,
    "truncated": false,
-   "words": 1025
+   "words": 1025,
+   "kind": "web_page"
+  },
+  {
+   "id": "S3",
+   "url": "https://www.petvetcarecenters.com/site/blog/2021/04/30/cat-hernia-symptoms-surgery-types",
+   "title": "Signs That Your Cat May Be Suffering From Hypothyroidism | PetVet Care Centers | General, Specialist & Emergency Vets",
+   "read_as": "excerpt",
+   "page_read": false,
+   "note": "Page couldn't be read; used the search excerpt",
+   "truncated": false,
+   "words": 153,
+   "kind": "web_page"
   }
  ],
  "title": "Case report of congenital transmesenteric internal hernia in a cat",
@@ -81,11 +70,7 @@
    "model_status": "supported",
    "quotes": [
     {
-     "source_id": "S2",
-     "sentences": [
-      1,
-      3
-     ],
+     "source_id": "S1",
      "text": "An 8-month-old castrated male British Shorthair cat presented with acute anorexia and vomiting. The overall clinical presentation included generalized depression. Physical examination revealed palpable abdominal mass, thus foreign body or intussusception was suspected.",
      "units": [
       "An 8-month-old castrated male British Shorthair cat presented with acute anorexia and vomiting.",
@@ -93,24 +78,7 @@
       "Physical examination revealed palpable abdominal mass, thus foreign body or intussusception was suspected."
      ],
      "heading": "Abstract",
-     "columns": null,
-     "support": [
-      0
-     ]
-    },
-    {
-     "source_id": "S4",
-     "sentences": [
-      41,
-      43
-     ],
-     "text": "An 8-month-old castrated male British Shorthair cat presented with acute anorexia and vomiting. The overall clinical presentation included generalized depression. Physical examination revealed palpable abdominal mass, thus foreign body or intussusception was suspected.",
-     "units": [
-      "An 8-month-old castrated male British Shorthair cat presented with acute anorexia and vomiting.",
-      "The overall clinical presentation included generalized depression.",
-      "Physical examination revealed palpable abdominal mass, thus foreign body or intussusception was suspected."
-     ],
-     "heading": "Abstract",
+     "figure": null,
      "columns": null,
      "support": [
       0
@@ -127,35 +95,14 @@
    "model_status": "supported",
    "quotes": [
     {
-     "source_id": "S2",
-     "sentences": [
-      4,
-      5
-     ],
+     "source_id": "S1",
      "text": "Abdominal radiographs showed segmental dilation of small intestine and ultrasonography revealed target lesion with dilated small bowel loops and disrupted normal wall layering, suggestive of intussusception. Exploratory laparotomy confirmed congenital mesenteric defects associated with small intestinal obstruction.",
      "units": [
       "Abdominal radiographs showed segmental dilation of small intestine and ultrasonography revealed target lesion with dilated small bowel loops and disrupted normal wall layering, suggestive of intussusception.",
       "Exploratory laparotomy confirmed congenital mesenteric defects associated with small intestinal obstruction."
      ],
      "heading": "Abstract",
-     "columns": null,
-     "support": [
-      0
-     ]
-    },
-    {
-     "source_id": "S4",
-     "sentences": [
-      44,
-      46
-     ],
-     "text": "Abdominal radiographs showed segmental dilation of small intestine and ultrasonography revealed target lesion with dilated small bowel loops and disrupted normal wall layering, suggestive of intussusception. Exploratory laparotomy confirmed congenital mesenteric defects associated with small intestinal obstruction. Surgical intervention involved dissection, ligation of encircling blood vessels, and closure of mesenteric defects.",
-     "units": [
-      "Abdominal radiographs showed segmental dilation of small intestine and ultrasonography revealed target lesion with dilated small bowel loops and disrupted normal wall layering, suggestive of intussusception.",
-      "Exploratory laparotomy confirmed congenital mesenteric defects associated with small intestinal obstruction.",
-      "Surgical intervention involved dissection, ligation of encircling blood vessels, and closure of mesenteric defects."
-     ],
-     "heading": "Abstract",
+     "figure": null,
      "columns": null,
      "support": [
       0
@@ -172,33 +119,13 @@
    "model_status": "supported",
    "quotes": [
     {
-     "source_id": "S2",
-     "sentences": [
-      5,
-      5
-     ],
+     "source_id": "S1",
      "text": "Exploratory laparotomy confirmed congenital mesenteric defects associated with small intestinal obstruction.",
      "units": [
       "Exploratory laparotomy confirmed congenital mesenteric defects associated with small intestinal obstruction."
      ],
      "heading": "Abstract",
-     "columns": null,
-     "support": [
-      0
-     ]
-    },
-    {
-     "source_id": "S4",
-     "sentences": [
-      45,
-      46
-     ],
-     "text": "Exploratory laparotomy confirmed congenital mesenteric defects associated with small intestinal obstruction. Surgical intervention involved dissection, ligation of encircling blood vessels, and closure of mesenteric defects.",
-     "units": [
-      "Exploratory laparotomy confirmed congenital mesenteric defects associated with small intestinal obstruction.",
-      "Surgical intervention involved dissection, ligation of encircling blood vessels, and closure of mesenteric defects."
-     ],
-     "heading": "Abstract",
+     "figure": null,
      "columns": null,
      "support": [
       0
@@ -206,15 +133,12 @@
     },
     {
      "source_id": "S1",
-     "sentences": [
-      2,
-      2
-     ],
      "text": "Emergency laparotomy revealed congenital mesenteric defects (A, arrow heads) with the engorged vessels encircling the mid-jejunum (A, arrow).",
      "units": [
       "Emergency laparotomy revealed congenital mesenteric defects (A, arrow heads) with the engorged vessels encircling the mid-jejunum (A, arrow)."
      ],
-     "heading": "Case presentation and diagnostic investigations",
+     "heading": "Figure 3 caption",
+     "figure": null,
      "columns": null,
      "support": []
     }
@@ -229,49 +153,39 @@
    "model_status": "supported",
    "quotes": [
     {
-     "source_id": "S2",
-     "sentences": [
-      6,
-      6
-     ],
+     "source_id": "S1",
      "text": "Surgical intervention involved dissection, ligation of encircling blood vessels, and closure of mesenteric defects.",
      "units": [
       "Surgical intervention involved dissection, ligation of encircling blood vessels, and closure of mesenteric defects."
      ],
      "heading": "Abstract",
+     "figure": null,
      "columns": null,
      "support": [
       0
      ]
     },
     {
-     "source_id": "S4",
-     "sentences": [
-      48,
-      49
-     ],
+     "source_id": "S1",
      "text": "To our knowledge, this is the first case report of congenital mesenteric defect associated with small intestinal obstruction in a cat. While internal hernias are rare, it is essential to include them in the differential diagnosis for cases of intestinal obstruction, particularly in patients with no history of previous surgery or trauma.",
      "units": [
       "To our knowledge, this is the first case report of congenital mesenteric defect associated with small intestinal obstruction in a cat.",
       "While internal hernias are rare, it is essential to include them in the differential diagnosis for cases of intestinal obstruction, particularly in patients with no history of previous surgery or trauma."
      ],
      "heading": "Abstract",
+     "figure": null,
      "columns": null,
-     "narrowed": true,
      "support": []
     },
     {
      "source_id": "S1",
-     "sentences": [
-      3,
-      4
-     ],
      "text": "The blood vessels around the small intestines were carefully isolated and ligated (B, arrows). The aboral part of the jejunum showed mild distension and hyperemia; fortunately, no necrotic areas were identified.",
      "units": [
       "The blood vessels around the small intestines were carefully isolated and ligated (B, arrows).",
       "The aboral part of the jejunum showed mild distension and hyperemia; fortunately, no necrotic areas were identified."
      ],
-     "heading": "Case presentation and diagnostic investigations",
+     "heading": "Figure 3 caption",
+     "figure": null,
      "columns": null,
      "support": []
     }
@@ -286,71 +200,28 @@
    "model_status": "supported",
    "quotes": [
     {
-     "source_id": "S2",
-     "sentences": [
-      7,
-      7
-     ],
+     "source_id": "S1",
      "text": "The cat was discharged after 3 days, exhibiting normal postoperative recovery.",
      "units": [
       "The cat was discharged after 3 days, exhibiting normal postoperative recovery."
      ],
      "heading": "Abstract",
+     "figure": null,
      "columns": null,
      "support": []
     },
     {
-     "source_id": "S2",
-     "sentences": [
-      53,
-      54
-     ],
-     "text": "The cat showed no signs of vomiting, and its appetite returned to normal 2 days after surgery. Discharge was made 3 days after the surgery, and oral medications, including antibiotics, antiemetics, and pain relief, were continued for 7 days.",
-     "units": [
-      "The cat showed no signs of vomiting, and its appetite returned to normal 2 days after surgery.",
-      "Discharge was made 3 days after the surgery, and oral medications, including antibiotics, antiemetics, and pain relief, were continued for 7 days."
-     ],
-     "heading": "Introduction",
-     "columns": null,
-     "narrowed": true,
-     "support": [
-      1
-     ]
-    },
-    {
-     "source_id": "S4",
-     "sentences": [
-      105,
-      106
-     ],
-     "text": "The cat showed no signs of vomiting, and its appetite returned to normal 2 days after surgery. Discharge was made 3 days after the surgery, and oral medications, including antibiotics, antiemetics, and pain relief, were continued for 7 days.",
-     "units": [
-      "The cat showed no signs of vomiting, and its appetite returned to normal 2 days after surgery.",
-      "Discharge was made 3 days after the surgery, and oral medications, including antibiotics, antiemetics, and pain relief, were continued for 7 days."
-     ],
-     "heading": "Introduction",
-     "columns": null,
-     "narrowed": true,
-     "support": [
-      1
-     ]
-    },
-    {
      "source_id": "S1",
-     "sentences": [
-      10,
-      12
-     ],
-     "text": "Discharge was made 3 days after the surgery, and oral medications, including antibiotics, antiemetics, and pain relief, were continued for 7 days. A follow-up visit was scheduled for suture removal and re-evaluation after 10 days. The cat’s overall condition was normal, and there were no observed abnormal intestinal signs.",
+     "text": "The cat showed no signs of vomiting, and its appetite returned to normal 2 days after surgery. Discharge was made 3 days after the surgery, and oral medications, including antibiotics, antiemetics, and pain relief, were continued for 7 days.",
      "units": [
-      "Discharge was made 3 days after the surgery, and oral medications, including antibiotics, antiemetics, and pain relief, were continued for 7 days.",
-      "A follow-up visit was scheduled for suture removal and re-evaluation after 10 days.",
-      "The cat’s overall condition was normal, and there were no observed abnormal intestinal signs."
+      "The cat showed no signs of vomiting, and its appetite returned to normal 2 days after surgery.",
+      "Discharge was made 3 days after the surgery, and oral medications, including antibiotics, antiemetics, and pain relief, were continued for 7 days."
      ],
      "heading": "Case presentation and diagnostic investigations",
+     "figure": null,
      "columns": null,
      "support": [
-      0
+      1
      ]
     }
    ],
@@ -364,34 +235,13 @@
    "model_status": "supported",
    "quotes": [
     {
-     "source_id": "S2",
-     "sentences": [
-      8,
-      8
-     ],
+     "source_id": "S1",
      "text": "To our knowledge, this is the first case report of congenital mesenteric defect associated with small intestinal obstruction in a cat.",
      "units": [
       "To our knowledge, this is the first case report of congenital mesenteric defect associated with small intestinal obstruction in a cat."
      ],
      "heading": "Abstract",
-     "columns": null,
-     "support": [
-      0
-     ]
-    },
-    {
-     "source_id": "S4",
-     "sentences": [
-      48,
-      50
-     ],
-     "text": "To our knowledge, this is the first case report of congenital mesenteric defect associated with small intestinal obstruction in a cat. While internal hernias are rare, it is essential to include them in the differential diagnosis for cases of intestinal obstruction, particularly in patients with no history of previous surgery or trauma. The potential for strangulation and ischemia in the affected loops elevates internal hernias to a critical, life-threatening condition, emphasizing the need for prompt recognition and urgent surgical intervention as an emergency.",
-     "units": [
-      "To our knowledge, this is the first case report of congenital mesenteric defect associated with small intestinal obstruction in a cat.",
-      "While internal hernias are rare, it is essential to include them in the differential diagnosis for cases of intestinal obstruction, particularly in patients with no history of previous surgery or trauma.",
-      "The potential for strangulation and ischemia in the affected loops elevates internal hernias to a critical, life-threatening condition, emphasizing the need for prompt recognition and urgent surgical intervention as an emergency."
-     ],
-     "heading": "Abstract",
+     "figure": null,
      "columns": null,
      "support": [
       0
@@ -399,16 +249,13 @@
     },
     {
      "source_id": "S1",
-     "sentences": [
-      13,
-      14
-     ],
-     "text": "Internal hernia (IH) is a rare condition in humans and remains unreported in dogs and cats. Its incidence is estimated to range from",
+     "text": "Internal hernia (IH) is a rare condition in humans and remains unreported in dogs and cats. Its incidence is estimated to range from 0.2 to 0.9% in autopsy cases, contributing to 0.6–5.8% of all instances of small bowel obstruction (SBO) (4, 6).",
      "units": [
       "Internal hernia (IH) is a rare condition in humans and remains unreported in dogs and cats.",
-      "Its incidence is estimated to range from"
+      "Its incidence is estimated to range from 0.2 to 0.9% in autopsy cases, contributing to 0.6–5.8% of all instances of small bowel obstruction (SBO) (4, 6)."
      ],
      "heading": "Discussion",
+     "figure": null,
      "columns": null,
      "support": []
     }
@@ -423,35 +270,15 @@
    "kind": "caveat",
    "quotes": [
     {
-     "source_id": "S2",
-     "sentences": [
-      85,
-      87
-     ],
+     "source_id": "S1",
      "text": "Histopathological examination of the mesentery was not conducted in this case, although it could have provided valuable insights into the congenital etiology of the condition and the nature of tissue changes. Generally, diagnoses are typically made through emergency exploratory laparotomy, and histopathological information is rarely available even in human cases. Transmesenteric hernia is a rare cause contributing to small bowel obstruction.",
      "units": [
       "Histopathological examination of the mesentery was not conducted in this case, although it could have provided valuable insights into the congenital etiology of the condition and the nature of tissue changes.",
       "Generally, diagnoses are typically made through emergency exploratory laparotomy, and histopathological information is rarely available even in human cases.",
       "Transmesenteric hernia is a rare cause contributing to small bowel obstruction."
      ],
-     "heading": "Introduction",
-     "columns": null,
-     "support": [
-      0
-     ]
-    },
-    {
-     "source_id": "S4",
-     "sentences": [
-      147,
-      148
-     ],
-     "text": "Histopathological examination of the mesentery was not conducted in this case, although it could have provided valuable insights into the congenital etiology of the condition and the nature of tissue changes. Generally, diagnoses are typically made through emergency exploratory laparotomy, and histopathological information is rarely available even in human cases.",
-     "units": [
-      "Histopathological examination of the mesentery was not conducted in this case, although it could have provided valuable insights into the congenital etiology of the condition and the nature of tissue changes.",
-      "Generally, diagnoses are typically made through emergency exploratory laparotomy, and histopathological information is rarely available even in human cases."
-     ],
      "heading": "Discussion",
+     "figure": null,
      "columns": null,
      "support": [
       0
@@ -464,39 +291,18 @@
    "kind": "caveat",
    "quotes": [
     {
-     "source_id": "S2",
-     "sentences": [
-      80,
-      82
-     ],
+     "source_id": "S1",
      "text": "However, preoperative diagnosis of mesenteric defect still remains challenging for both clinicians and radiologist (6). In this report, limitations arose as additional CT scans could not be conducted. However, a rapid diagnostic approach and exploratory laparotomy successfully averted further complications.",
      "units": [
       "However, preoperative diagnosis of mesenteric defect still remains challenging for both clinicians and radiologist (6).",
       "In this report, limitations arose as additional CT scans could not be conducted.",
       "However, a rapid diagnostic approach and exploratory laparotomy successfully averted further complications."
      ],
-     "heading": "Introduction",
+     "heading": "Discussion",
+     "figure": null,
      "columns": null,
      "support": [
       0
-     ]
-    },
-    {
-     "source_id": "S4",
-     "sentences": [
-      141,
-      143
-     ],
-     "text": "With recent advancements in diagnostic imaging technology, the characterization of different types of IH using CT has been on the rise (4). However, preoperative diagnosis of mesenteric defect still remains challenging for both clinicians and radiologist (6). In this report, limitations arose as additional CT scans could not be conducted.",
-     "units": [
-      "With recent advancements in diagnostic imaging technology, the characterization of different types of IH using CT has been on the rise (4).",
-      "However, preoperative diagnosis of mesenteric defect still remains challenging for both clinicians and radiologist (6).",
-      "In this report, limitations arose as additional CT scans could not be conducted."
-     ],
-     "heading": "Discussion",
-     "columns": null,
-     "support": [
-      1
      ]
     }
    ]

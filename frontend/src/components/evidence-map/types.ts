@@ -15,6 +15,7 @@ export interface Quote {
   source_id: string
   text: string
   heading?: string | null
+  figure?: string | null
   columns?: string | null
   units?: string[]
   support?: number[]
@@ -46,6 +47,10 @@ export interface MapSource {
   url: string
   title: string
   read_as: "full_text" | "abstract" | "excerpt"
+  kind?: "case_report" | "paper" | "web_page"
+  published?: string | null
+  links?: string[]
+  retracted?: boolean
 }
 
 export interface EvidenceMap {

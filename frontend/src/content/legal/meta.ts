@@ -42,8 +42,8 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocument> = {
     title: "Privacy Policy",
     shortTitle: "Privacy",
     description: "What Vettan collects, why, who processes it, and the choices you have.",
-    version: "1.4",
-    lastUpdated: "December 26, 2026",
+    version: "1.5",
+    lastUpdated: "December 30, 2026",
   },
   "usage-policy": {
     slug: "usage-policy",

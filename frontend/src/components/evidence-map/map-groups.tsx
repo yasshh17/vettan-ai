@@ -2,7 +2,7 @@ import { ChevronRight } from "lucide-react"
 import { type Mark, MARK_LABEL, MARK_SHORT, MarkSymbol } from "./status-mark"
 import type { EvidenceMap } from "./types"
 
-export type Selection = { kind: "step" | "thing"; index: number }
+export type Selection = { kind: "step" | "thing"; index: number } | { kind: "sources" }
 export type Layout = "columns" | "outline"
 
 const ROW = {

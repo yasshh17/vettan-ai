@@ -497,6 +497,115 @@ check("cited text can't open a new item in the check",
       and "untrusted" in check_text[0]["content"], check_text[1]["content"])
 
 
+print("\n[5b] Papers from Europe PMC")
+
+CAT_LINKS = ["https://www.frontiersin.org/articles/10.3389/fvets.2024.1358797/full",
+             "https://pubmed.ncbi.nlm.nih.gov/38716231/", "https://pmc.ncbi.nlm.nih.gov/articles/PMC11074407/"]
+SHOP = "https://example.org/shop"
+CAT_TEXT = ("## Abstract\nWe report one cat with a small bowel obstruction.\n## Case presentation\n"
+            "The bowel loop was dark and swollen during surgery (Figure 3B).\n"
+            "### Figure 3 caption\nThe dark loop shown in Figure 3B was removed.")
+CAT_ABSTRACT = "## Abstract\nWe report one cat with a small bowel obstruction."
+CAT = {"key": "MED:1", "pmcid": "PMC11074407", "open": True, "free": True, "retracted": False, "kind": "case_report",
+       "title": "Bowel obstruction in a cat", "published": "Frontiers in veterinary science \u00b7 2024",
+       "abstract": CAT_ABSTRACT, "text": CAT_TEXT}
+CAT_SOURCES = [{"url": CAT_LINKS[0], "title": "Frontiers page", "excerpt": "One cat."},
+               {"url": SHOP, "title": "Shop", "excerpt": "Cat food."},
+               {"url": CAT_LINKS[1], "title": "PubMed page", "excerpt": "One cat."},
+               {"url": CAT_LINKS[2], "title": "PMC page", "excerpt": "One cat."}]
+LONG_PAGE = "The whole paper as the website shows it. " * 80
+
+
+def read_with(paper, pages=None, sources=CAT_SOURCES):
+    async def extract(urls):
+        return {rp._url_key(u): t for u, t in (pages or {}).items()}
+
+    async def find(client, urls):
+        return None if paper is None else {u: paper for u in urls if u in CAT_LINKS}
+
+    real = em._extract, em.europe_pmc.find_papers
+    em._extract, em.europe_pmc.find_papers = extract, find
+    try:
+        return asyncio.run(em.read_pages(sources))
+    finally:
+        em._extract, em.europe_pmc.find_papers = real
+
+
+ALL_PAGES = {**{u: LONG_PAGE for u in CAT_LINKS}, SHOP: "We sell cat food."}
+read = read_with(CAT, ALL_PAGES)
+check("three links to one paper are one source", [(p["id"], p["url"]) for p in read]
+      == [("S1", CAT_LINKS[0]), ("S2", SHOP)], str(read))
+paper, shop = read
+check("  ...that keeps every link", paper["links"] == CAT_LINKS and "links" not in shop)
+check("  ...with the record's kind, title and journal",
+      (paper["kind"], paper["title"], paper["published"]) == (CAT["kind"], CAT["title"], CAT["published"]))
+check("  ...read in full from Europe PMC",
+      (paper["text"], paper["read_as"], paper["page_read"]) == (CAT_TEXT, "full_text", True))
+check("anything without a record is a web page", shop["kind"] == "web_page" and shop["title"] == "Shop")
+check("the cost counts every Tavily page, merged or not",
+      abs(em.pages_cost(read) - 4 / 5 * rp.TAVILY_USD_PER_SEARCH) < 1e-12, str(em.pages_cost(read)))
+check("  ...and nothing for Europe PMC text", em.pages_cost(read_with(CAT)) == 0)
+
+paper = read_with({**CAT, "text": None}, {CAT_LINKS[1]: "Short abstract page.", CAT_LINKS[2]: LONG_PAGE})[0]
+check("without the full text, the website's page is used over a PubMed page",
+      (paper["text"], paper["read_as"]) == (LONG_PAGE, "full_text"), paper["read_as"])
+paper = read_with({**CAT, "text": None}, {CAT_LINKS[2]: "Checking your browser before accessing the site."})[0]
+check("  ...but a bot check doesn't replace the abstract",
+      (paper["text"], paper["read_as"]) == (CAT_ABSTRACT, "abstract"), paper["text"])
+paper = read_with({**CAT, "text": None})[0]
+check("  ...then the abstract", (paper["text"], paper["read_as"], paper["page_read"]) == (CAT_ABSTRACT, "abstract", True))
+paper = read_with({**CAT, "text": None, "abstract": None})[0]
+check("  ...then the search excerpt", (paper["text"], paper["read_as"], paper["note"])
+      == ("One cat.", "excerpt", em.PAGE_NOTE) and not paper["structured"])
+letter = "A short letter about one cat that was well. " * 20
+paper = read_with({**CAT, "text": None, "abstract": None}, {CAT_LINKS[2]: letter})[0]
+check("a short page is used when the record has no abstract", (paper["text"], paper["page_read"]) == (letter, True))
+CLOSED = {**CAT, "open": False, "free": False, "text": None}
+paper = read_with(CLOSED, ALL_PAGES)[0]
+check("a paper that isn't free is read as its abstract, whatever its website returned",
+      (paper["text"], paper["read_as"]) == (CAT_ABSTRACT, "abstract"))
+RETRACTED = {**CAT, "retracted": True, "text": None}
+paper = read_with(RETRACTED, ALL_PAGES)[0]
+check("a retracted paper has no text to quote", paper["retracted"] is True and paper["text"] == "")
+
+read = read_with(None, ALL_PAGES)
+check("without Europe PMC the sources are read as before",
+      [(p["url"], p["text"], p["page_read"]) for p in read]
+      == [(s["url"], ALL_PAGES[s["url"]], True) for s in CAT_SOURCES], str(read))
+check("  ...and a paper link isn't called a web page",
+      ["kind" in p for p in read] == [False, True, False, False], str([p.get("kind") for p in read]))
+check("arXiv is a paper without a record",
+      read_with({}, sources=[{"url": "https://arxiv.org/abs/2005.11401", "title": "", "excerpt": ""}])[0]["kind"]
+      == "paper")
+
+check("a broken address doesn't stop the build",
+      read_with({}, sources=[{"url": "http://[bad", "title": "", "excerpt": "Text."}])[0]["read_as"] == "excerpt")
+
+CAT_INDEX = em.index_pages([{"id": "S1", "text": CAT_TEXT, "structured": True}])
+quotes = [em.resolve_citation(c("S1", n), {"S1": CAT_TEXT}, CAT_INDEX) for n in (1, 2, 3)]
+check("a quote carries its section and the figure it names",
+      [(q["heading"], q.get("figure")) for q in quotes]
+      == [("Abstract", None), ("Case presentation", "Figure 3B"), ("Figure 3 caption", None)], str(quotes))
+for text, want in [("As shown (Fig. 2), it grew.", "Figure 2"), ("See Figs. 4a and 5.", "Figure 4a"),
+                   ("Figure S1 lists them.", "Figure S1"), ("They figure 3 times.", None), ("Figure skating", None),
+                   ("FIGURE\u00a07", "Figure 7"), ("Extended Data Fig. 2a shows it.", None),
+                   ("Supplementary Figure 3 and Figure 4 differ.", "Figure 4"), ("As in Figure 2 of Smith.", None),
+                   ("Supporting Information Figure 3 lists it.", None), ("Figure 2 in Germany", "Figure 2")]:
+    check(f"  {text!r} names {want}", em._figure(text) == want, str(em._figure(text)))
+check("\"Fig. 3\" doesn't end a sentence",
+      len(em.split_units("The loop was dark in Fig. 3 and in Figs. 4 and 5. It was removed.")) == 2)
+check("  ...nor does \"vs.\" or \"et al.\"",
+      len(em.split_units("It healed more often (97.4 vs. 91.3%), as Smith et al. (2020) found. It lasted.")) == 2)
+YES = {"status": "supported", "reason": "The text states it."}
+check("a figure or table number in a heading doesn't prove a number",
+      [em.judge("3 cats lived", [{"source_id": "S1", "text": "The cats lived.", "units": ["The cats lived."],
+                                  "heading": h, "columns": None, **extra}], YES)[2]
+       for h, extra in (("Extended Data Fig. 3 caption", {"caption": True}), ("Table 3 (continued)", {"caption": True}),
+                        ("Trial 3", {}))] == ["number_not_in_text", "number_not_in_text", None])
+check("  ...because its quote is marked as a caption",
+      [q.get("caption") for q in quotes] == [None, None, True], str(quotes))
+
+
 print("\n[6] Endpoints: flag, access and refusals")
 
 GOOD_MAP = {
@@ -549,6 +658,54 @@ async def no_search(*a, **k):
 rp.openai_client = NS(chat=NS(completions=FakeCompletions()))
 rp.parallel_search = no_search
 rp._single_search = no_search
+
+
+def cat_page(n, **extra):
+    return {"id": f"S{n}", "url": SOURCES[n - 1]["url"], "title": "", "text": [PAGE_1, PAGE_2][n - 1],
+            "truncated": False, "words": 20, "read_as": "full_text", "page_read": True, "note": None,
+            "tavily_pages": 1, **extra}
+
+
+asked = []
+real_structured = em._structured
+
+
+async def spy_structured(model, messages, name, *rest):
+    asked.append((name, messages[1]["content"]))
+    return await real_structured(model, messages, name, *rest)
+
+
+em._structured = spy_structured
+try:
+    kept = asyncio.run(em.build_map("How do RAG systems work?", "x", [], pages=[
+        cat_page(1, kind="paper", published="J \u00b7 2024", links=["a", "b"]),
+        cat_page(2, kind="web_page")]))
+    check("a map saves what each source is",
+          [{k: s.get(k) for k in ("kind", "published", "links", "retracted")} for s in kept["sources"]]
+          == [{"kind": "paper", "published": "J \u00b7 2024", "links": ["a", "b"], "retracted": None},
+              {"kind": "web_page", "published": None, "links": None, "retracted": None}], str(kept["sources"]))
+    check("  ...as version 3, without the Tavily count",
+          kept["version"] == 3 and all("tavily_pages" not in s for s in kept["sources"]))
+    asked.clear()
+    try:
+        built = asyncio.run(em.build_map("How do RAG systems work?", "x", [], pages=[
+            cat_page(1), cat_page(2, retracted=True, text="RETRACTED WORDS")]))
+    except em.MapBuildError as e:
+        built = e.partial
+    check("a retracted paper never reaches a model", asked and not any("RETRACTED WORDS" in m or 'id="S2"' in m
+                                                                       for _, m in asked))
+    check("  ...backs no step", all(q["source_id"] == "S1" for s in built["steps"] for q in s["quotes"]))
+    check("  ...and is still listed", [s.get("retracted") for s in built["sources"]] == [None, True])
+    asked.clear()
+    try:
+        asyncio.run(em.build_map("q", "x", [], pages=[cat_page(1, retracted=True, text="")]))
+        code = None
+    except em.MapBuildError as e:
+        code = e.code
+    check("only retracted papers means no map, and no model call", code == "too_few_steps" and not asked, str(code))
+finally:
+    em._structured = real_structured
+calls.update(dict.fromkeys(calls, 0))
 
 
 class FakeDB:
