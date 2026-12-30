@@ -1,11 +1,11 @@
 # Core Backend
-fastapi==0.168.3
+fastapi==0.168.5
 uvicorn[standard]==0.58.0
 pydantic==2.14.4
-python-dotenv==1.2.4
+python-dotenv==1.2.5
 
 # OpenAI
-openai==3.74.1
+openai==3.76.1
 
 # The live research pipeline (agent/research_pipeline.py) calls the Tavily
 # HTTP API directly via httpx, not through the tavily-python SDK. LangChain,
