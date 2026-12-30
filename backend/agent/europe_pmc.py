@@ -21,8 +21,9 @@ PaperId = Tuple[str, str]
 
 _DOI = re.compile(r"10\.\d{4,9}/[^\s\"<>?#&\\]+")
 _DOI_TAIL = re.compile(
-    r"(?:/(?:full|pdf|epdf|pdfdirect|abstract|fulltext|full-text|html|meta|references|figures)"
-    r"|\.(?:pdf|pdf\+html|full|full-text|abstract|html|short|long|supplementary-material)|[.,;/])$", re.IGNORECASE)
+    r"(?:/(?:full|pdf|epdf|pdfdirect|abstract|fulltext|full-text|html|meta|references"
+    r"|(?:figures|tables)(?:/\d+)?|peer-review|bibtex|suppl_file/[^/]+)|\.(?:pdf|pdf\+html|full|full-text|abstract|html|short|long|supplementary-material"
+    r"|article-info|article-metrics)|[.,;/])$", re.IGNORECASE)
 _OUP_ARTICLE = re.compile(r"^(10\.1093/.+)/\d{5,}$")
 _PREPRINT_VERSION = re.compile(r"^(10\.(?:1101|64898)/.*\d)v\d+$")
 _NATURE_ARTICLE = re.compile(r"^/articles/(s\d{5}-[\da-z-]+|[a-z]{2,}[.\d]*\d)(?=$|/|\.pdf|_)")
@@ -32,22 +33,31 @@ _PMID = re.compile(r"^/(?:pubmed|(?:article|abstract)/med)/(\d+)(?:/|$)", re.IGN
 _PUBMED_PAGE = re.compile(r"^/(\d+)(?:/|$)")
 
 _SKIP_SECTION = re.compile(
-    r"^(?:author.? contributions?|authorship|(?:conflicts?|declarations?|competing|disclosures?)\b.*interests?"
-    r"|disclosures?|funding.*|acknowledge?ments?|data availability.*|ethics statement|supporting information"
+    r"^(?:author.? contributions?|authorship|(?:declarations?|disclosures?) of interests?|disclosures?"
+    r"|(?:potential )?(?:(?:declarations?|disclosures?) of )?(?:conflicts? of|competing|conflicting)(?: financial)?"
+    r" interests?(?: statement| disclosures?)?"
+    r"|(?:sources? of )?funding(?: (?:sources?|statement|information|support))?"
+    r"|acknowledge?ments?|data availability(?: statement)?|ethics statement|supporting information"
     r"|supplementary (?:materials?|information|data)|associated data|references|publisher.s note|abbreviations)$",
     re.IGNORECASE)
 _SKIP_TAGS = {"tex-math", "graphic", "inline-graphic", "media", "alt-text", "long-desc", "object-id", "annotation", "annotation-xml",
               "supplementary-material", "ref-list", "fn-group", "sec-meta", "title", "label"}
 _FLOATS = {"fig", "table-wrap"}
-_SPACED = {"break", "p", "title", "list-item", "mtr", "mtd"}
-_MATH = {"msup", "msub", "msubsup", "mfrac", "msqrt", "mroot", "mfenced"}
+_SPACED = {"break", "p", "title", "list-item", "mtr", "mtd", "tr", "td", "th"}
+_MATH = {"msup", "msub", "msubsup", "munder", "mover", "munderover", "mmultiscripts", "mfrac", "msqrt", "mroot", "mfenced"}
 _FORMULAS = {"inline-formula", "disp-formula"}
 _REF_MARK = re.compile(r"^[\s\[(]*\d{1,3}[a-z]?(?:\s*[-\u2013,]\s*\d{1,3}[a-z]?)*[\s\])]*$")
-_EMPTY_BRACKETS = re.compile(r"\s*[\[(][\s,;\u2013-]*[\])]")
+# Marks a removed citation or the edge of a superscript, so what stood on each side is never joined into one number.
+_GAP = "\ue000"
+_GAP_IN_NUMBER = re.compile(rf"(?<=\d){_GAP}+(?=\d)")
+_EMPTY_BRACKETS = re.compile(rf"\s*[\[(](?:\s*|[\s,;\u2013-]*{_GAP}[{_GAP}\s,;\u2013-]*)[\])]")
+_POWER = re.compile(r"[-+\u2212\u2013]?\d+(?:\.\d+)?(?:[-\u2013]\d+(?:\.\d+)?)?")
+_TAKES_POWER = re.compile(r"(?:^|[^\d.,])10$|(?:^|[\s/(])[cdkmn\u03bc\u00b5]?m$")
+_DIGIT = re.compile(r"\d")
 _EXPONENT = re.compile(r"^[-+\u2212\u2013]|\d")
 _NUMBERING = re.compile(r"^\d{1,2}(?:\.\d{1,2})*\.?\s+(?=[A-Z])")
-_RETRACTED_TITLE = re.compile(r"^\W*(?:RETRACTED\b|Retracted(?: \w+)?:)")
-_WITHDRAWN_TITLE = re.compile(r"^\W*(?:WITHDRAWN\b|Withdrawn(?: \w+)?:)")
+_RETRACTED_TITLE = re.compile(r"^\W*(?:RETRACTED\b|Retracted(?: (?i:article|chapter|paper|preprint|publication))?[:\]])")
+_WITHDRAWN_TITLE = re.compile(r"^\W*(?:WITHDRAWN\b|Withdrawn(?: (?i:article|paper|preprint))?[:\]])")
 _FIGURE_LABEL = re.compile(r"^fig(?:ure|\.)?\s*(\S+?)[.:]?$", re.IGNORECASE)
 _TABLE_LABEL = re.compile(r"^table\s*(\S+?)[.:]?$", re.IGNORECASE)
 _SPACE = re.compile(r"\s+")
@@ -55,9 +65,10 @@ _SPACE = re.compile(r"\s+")
 _TITLE_EXTRA = re.compile(r"\s*(?:\(| : ).*$")
 
 _HTML_HEADING = re.compile(r"<h\d>.*?</h\d>", re.IGNORECASE | re.DOTALL)
-_HTML_EXPONENT = re.compile(r"(?<=\d)<sup>([^<]*)</sup>", re.IGNORECASE)
+_HTML_SCRIPT = re.compile(r"(\d?)<(su[bp])>([^<]*)</\2>", re.IGNORECASE)
 _HTML_BLOCK = re.compile(r"</?(?:p|br|div|li|ul|ol)\b[^>]*>", re.IGNORECASE)
-_HTML_TAG = re.compile(r"</?[a-zA-Z][^>]*>")
+_HTML_TAG = re.compile(r"</?(?!su[bp]\b)[a-zA-Z][^>]*>", re.IGNORECASE)
+_HTML_SCRIPT_TAG = re.compile(r"</?su[bp]\b[^>]*>", re.IGNORECASE)
 
 
 def paper_id(url: str) -> Optional[PaperId]:
@@ -96,7 +107,9 @@ def _clause(pid: PaperId) -> str:
 
 def _plain(markup: str) -> str:
     text = _HTML_HEADING.sub("\n", markup or "")
-    text = _HTML_TAG.sub("", _HTML_BLOCK.sub("\n", _HTML_EXPONENT.sub(lambda m: _power(m.group(1).strip()), text)))
+    text = _HTML_TAG.sub("", _HTML_BLOCK.sub("\n", text))
+    text = _HTML_SCRIPT.sub(lambda m: m.group(1) + _script(m.group(2).lower(), m.group(3), bool(m.group(1))), text)
+    text = _HTML_SCRIPT_TAG.sub(_GAP, text)
     lines = [_prose(line) for line in html.unescape(text).split("\n")]
     return "\n".join(line for line in lines if line)
 
@@ -177,9 +190,18 @@ async def find_papers(client: httpx.AsyncClient, urls: List[str],
     return papers
 
 
+def _join(text: str) -> str:
+    return _GAP_IN_NUMBER.sub(" ", text).replace(_GAP, "")
+
+
+def _apart(text: str) -> str:
+    return f"{_GAP}{text}{_GAP}" if _DIGIT.search(text) else text
+
+
 def _prose(text: str) -> str:
     # A line with two pipes would be read as a table row.
-    return _EMPTY_BRACKETS.sub("", _SPACE.sub(" ", text)).replace("|", "\u2223").strip()
+    text = _join(_EMPTY_BRACKETS.sub("", _SPACE.sub(" ", text)))
+    return _SPACE.sub(" ", text).replace("|", "\u2223").strip()
 
 
 def _is_marker(xref: ET.Element) -> bool:
@@ -191,9 +213,37 @@ def _wrapped(part: str) -> str:
     return part if re.fullmatch(r"[-+\u2212\u2013]?[\w.]*", part) else f"({part})"
 
 
-def _power(part: str) -> str:
+def _script(tag: str, raw: str, after_digit: bool) -> str:
+    part = raw.strip()
+    before = " " * (raw[:1].isspace() and not after_digit)
     # 10<sup>7.1</sup> must not become 107.1.
-    return f"^{_wrapped(part)}" if _EXPONENT.search(part) else part
+    if after_digit and tag == "sup" and _EXPONENT.search(part):
+        part = f"^{_wrapped(part)}"
+    elif after_digit and tag == "sub" and _DIGIT.match(part):
+        part = f"_{_wrapped(part)}"
+    return before + _apart(part) + " " * raw[-1:].isspace()
+
+
+def _tail(out: List[str]) -> str:
+    tail = ""
+    # Thousands of citations in a row would otherwise be rescanned for each superscript.
+    for part in out[:-50:-1]:
+        tail = part.replace(_GAP, "") + tail
+        if len(tail) >= 4:
+            break
+    return tail
+
+
+def _uncited(sup: str, tail: str) -> str:
+    """The power in a superscript that also cites: "6" for 10<sup>6 [12]</sup>, nothing for 25<sup>1,[2]</sup>."""
+    power = sup.split(_GAP)[0].strip()
+    if _TAKES_POWER.search(tail):
+        power = power.rstrip(" ,;")
+    return power if _POWER.fullmatch(power) and (tail[-1:].isdigit() or _TAKES_POWER.search(tail)) else ""
+
+
+def _side_scripts(parts: List[str]) -> str:
+    return "".join(f"{'^' if i % 2 else '_'}{_wrapped(p)}" for i, p in enumerate(parts) if p)
 
 
 def _math(node: ET.Element, tag: str, parts: List[str]) -> str:
@@ -201,17 +251,21 @@ def _math(node: ET.Element, tag: str, parts: List[str]) -> str:
         return f"{node.get('open', '(')}{', '.join(parts)}{node.get('close', ')')}"
     if tag == "mroot" and len(parts) == 2:
         return f"({parts[0]})^(1/{parts[1]})"
-    if tag == "msub" and len(parts) == 2:
+    if tag == "mmultiscripts" and parts:
+        tags = [child.tag.rsplit("}", 1)[-1] for child in node]
+        before = tags.index("mprescripts") if "mprescripts" in tags else len(parts)
+        return f"{_side_scripts(parts[before + 1:])}{_GAP}{parts[0]}{_side_scripts(parts[1:before])}"
+    if tag in ("msub", "munder") and len(parts) == 2:
         return f"{parts[0]}_{_wrapped(parts[1])}"
     if tag == "mfrac" and len(parts) == 2:
         return f"{_wrapped(parts[0])}/{_wrapped(parts[1])}"
     if tag == "msup" and len(parts) == 2:
         return f"{parts[0]}^{_wrapped(parts[1])}"
-    if tag == "msubsup" and len(parts) == 3:
+    if tag in ("msubsup", "munderover") and len(parts) == 3:
         return f"{parts[0]}_{_wrapped(parts[1])}^{_wrapped(parts[2])}"
     if tag == "msqrt":
         return f"\u221a({''.join(parts)})"
-    return "".join(parts)
+    return _GAP.join(parts)
 
 
 def _write(node: ET.Element, out: List[str], floats: List[ET.Element]) -> None:
@@ -222,19 +276,28 @@ def _write(node: ET.Element, out: List[str], floats: List[ET.Element]) -> None:
         if tag in _FLOATS:
             floats.append(child)
         elif tag == "xref" and _is_marker(child):
-            pass
-        elif tag == "sup":
-            if not any(_is_marker(x) for x in child.iter("xref")):
-                inner = _raw(child, floats).strip()
-                out.append((_power(inner) if out and out[-1][-1].isdigit() else inner) or " ")
+            out.append(_GAP)
+        elif tag in ("sup", "sub"):
+            inner = _raw(child, floats)
+            cited = any(_is_marker(x) for x in child.iter("xref"))
+            tail = _tail(out) if inner.strip() else ""
+            inner = _uncited(inner, tail) if cited else _join(inner)
+            out.append(_script(tag, inner, tail[-1:].isdigit()) if inner.strip() else _GAP if cited else " ")
         elif tag in _MATH:
-            out.append(_math(child, tag, [_raw(part, floats).strip() for part in child]) or " ")
+            parts = [_join(_raw(part, floats)).strip() for part in child]
+            text = _apart(_math(child, tag, parts)) or " "
+            # TeX's 1{0}^{6} arrives as a 1 and then 0^6.
+            split_ten = tag == "msup" and parts and parts[0] == "0" and _tail(out)[-1:] == "1"
+            out.append(text.lstrip(_GAP) if split_ten else text)
         elif tag in _FORMULAS:
-            # A formula given only as an image or TeX leaves a visible gap, not a silent one.
+            edge = " " if tag == "disp-formula" else _GAP
+            out.append(edge)
             start = len(out)
             _write(child, out, floats)
-            if not "".join(out[start:]).strip():
+            # A formula given only as an image or TeX leaves a visible gap, not a silent one.
+            if not _join("".join(out[start:])).strip():
                 out.append("[formula]")
+            out.append(edge)
         elif tag not in _SKIP_TAGS or tag == "title":
             if tag in _SPACED:
                 out.append(" ")
@@ -308,17 +371,27 @@ def _row(cells: List[str]) -> str:
 
 def _table(table: ET.Element) -> List[str]:
     head = [tr for part in table.findall("thead") for tr in part.findall("tr")]
-    body = [tr for part in [*table.findall("tbody"), table] for tr in part.findall("tr")]
-    if not head and body:
-        head, body = body[:1], body[1:]
-    header = _grid(head, heading=True)
-    columns = [" ".join(dict.fromkeys(r[i] for r in header if i < len(r) and r[i]))
-               for i in range(max((len(r) for r in header), default=0))]
-    rows = [r for r in _grid(body, heading=False) if any(r)]
-    if len(columns) < 2:
-        return [_sentence(" ".join(c for c in r if c)) for r in rows]
+    body = [tr for part in [*table.findall("tbody"), table, *table.findall("tfoot")] for tr in part.findall("tr")]
+    header, rows, titles = _grid(head, heading=True), [], []
+    if max(map(len, header), default=0) > 1:
+        rows = [r for r in _grid(body, heading=False) if any(r)]
+    else:
+        grid = [(len(tr) < 2 and sum(map(bool, r)) < 2, r)
+                for tr, r in zip(head + body, _grid(head + body, heading=False)) if any(r)]
+        first = next((i for i, (is_title, _) in enumerate(grid) if not is_title), len(grid))
+        titles, rows = [r for _, r in grid[:first]], [r for _, r in grid[first:]]
+        # A lone row, or rows under a one-cell heading, are data: as column names they couldn't be cited.
+        header = [[""] * max(map(len, rows), default=0)] if any(map(any, header)) or len(rows) < 2 else [rows.pop(0)]
+    if not rows and any(map(any, header)):
+        rows, header = [r for r in header if any(r)], [[""] * max(map(len, header))]
+    lines = [_sentence(" ".join(filter(None, r))) for r in titles]
+    if not rows:
+        return lines
+    # A dash, not a hyphen: split_units skips a line of hyphens and would take the next row for the header.
+    columns = [" ".join(dict.fromkeys(r[i] for r in header if i < len(r) and r[i])) or "\u2013"
+               for i in range(max(map(len, header)))]
     # A row without pipes would end the table, and the next row would be taken for its header.
-    return [_row(columns), *(_row(r + [""] * (len(columns) - len(r))) for r in rows)]
+    return [*lines, _row(columns), *(_row(r + [""] * (len(columns) - len(r))) for r in rows)]
 
 
 def _float_lines(node: ET.Element) -> Tuple[str, List[str]]:
@@ -329,8 +402,8 @@ def _float_lines(node: ET.Element) -> Tuple[str, List[str]]:
         return f"Figure {m.group(1)} caption" if m else f"{label or 'Figure'} caption", [caption]
     m = _TABLE_LABEL.match(label)
     lines = [caption]
-    for table in node.iter("table"):
-        lines += _table(table)
+    for n, table in enumerate(node.iter("table")):
+        lines += [""] * bool(n) + _table(table)
     lines += [_sentence(_text(p)) for foot in node.findall("table-wrap-foot") for p in foot.iter("p")]
     return f"Table {m.group(1)}" if m else label or "Table", lines
 
@@ -366,26 +439,30 @@ def to_text(xml: bytes) -> Optional[str]:
                 if not _SKIP_SECTION.match(title.rstrip(".:")):
                     walk(child, title or heading)
             elif child.tag == "list":
+                add(heading, _sentence(_text(child.find("title"))))
                 for item in child.findall("list-item"):
                     if text := _text(item, floats):
                         add(heading, f"- {text}")
+            elif node.tag == "statement" and child.tag in ("label", "title"):
+                add(heading, _sentence(_text(child)))
             elif child.tag in _SKIP_TAGS:
                 continue
             elif child.tag == "p" or child.find("p") is None and child.find("sec") is None:
-                add(heading, _text(child, floats))
+                add(heading, _text(child, floats) or "[formula]" * (child.tag == "disp-formula"))
             else:
                 walk(child, heading)
 
-    abstract = root.find("front/article-meta/abstract")
-    if abstract is not None:
+    abstracts = sorted(root.findall("front/article-meta/abstract"), key=lambda a: "abstract-type" in a.attrib)
+    for abstract in abstracts[:1]:
         for p in abstract.iter("p"):
             add("Abstract", _text(p))
     before = len(lines)
     walk(body, "Main text")
     if len(lines) == before:
         return None
+    for group in root.findall("floats-group"):
+        walk(group, "Box")
     # Captions and tables go last, so the word limit cuts them before the paper's own text.
-    floats += root.findall("floats-group//fig") + root.findall("floats-group//table-wrap")
     size = 0
     for node in floats:
         heading, content = _float_lines(node)
@@ -393,5 +470,8 @@ def to_text(xml: bytes) -> Optional[str]:
         if size > MAX_TEXT_CHARS:
             break
         for line in content:
+            # An empty line starts a new table, which needs its own heading so it can't take the last one's columns.
+            if not line:
+                shown = None
             add(heading, line, "###")
     return "\n".join(lines)

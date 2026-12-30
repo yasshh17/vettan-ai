@@ -48,6 +48,13 @@ for url, want in [
      ("doi", "10.1093/nar/gkaa1100")),
     ("https://www.biorxiv.org/content/10.1101/2020.01.30.927871v2.full.pdf+html",
      ("doi", "10.1101/2020.01.30.927871")),
+    ("https://www.biorxiv.org/content/10.1101/2020.01.30.927871v1.article-info", ("doi", "10.1101/2020.01.30.927871")),
+    ("https://link.springer.com/article/10.1007/s00134-020-05991-x/tables/1", ("doi", "10.1007/s00134-020-05991-x")),
+    ("https://link.springer.com/article/10.1007/s00134-020-05991-x/figures/2", ("doi", "10.1007/s00134-020-05991-x")),
+    ("https://bmcmedicine.biomedcentral.com/articles/10.1186/s12916-020-01597-8/peer-review",
+     ("doi", "10.1186/s12916-020-01597-8")),
+    ("https://pubs.acs.org/doi/10.1021/acs.jmedchem.0c00606/suppl_file/jm0c00606_si_001.pdf",
+     ("doi", "10.1021/acs.jmedchem.0c00606")),
     ("https://blog.example.com/critique?paper=https://doi.org/10.1038/s41586-020-2649-2", None),
     ("https://www.altmetric.com/details?doi=10.1038/s41586-020-2649-2", None),
     ("https://doi.org/10.1234/a%5C", None),
@@ -146,6 +153,37 @@ for label, inner, want in [
      "5"),
     ("a formula with only TeX", "rose by <inline-formula><tex-math>2.5</tex-math></inline-formula> fold",
      "rose by [formula] fold"),
+    ("a negative result", "ER(-), HER2 (\u2013), PR(<sup>\u2212</sup>) or (-)-epicatechin", "ER(-), HER2 (\u2013), PR(\u2212) or (-)-epicatechin"),
+    ("a cited range", "It rose (<xref ref-type='bibr'>1</xref>\u2013<xref ref-type='bibr'>3</xref>).", "It rose."),
+    ("a citation between two spaces", "as in ref. <xref ref-type='bibr'>4</xref> to combine", "as in ref. to combine"),
+    ("a footnote mark before a number", "In all, <sup>1</sup>25 patients left", "In all, 1 25 patients left"),
+    ("a footnote mark before a styled number", "<sup>2</sup><bold>10</bold> cats", "2 10 cats"),
+    ("a number after a citation", "25<xref ref-type='bibr'>1</xref>30", "25 30"),
+    ("a power with a citation", "10<sup>6<xref ref-type='bibr'>12</xref>,<xref ref-type='bibr'>13</xref></sup> cells",
+     "10^6 cells"),
+    ("a half-linked citation", "in 2020<sup>1,<xref ref-type='bibr'>2</xref></sup> and", "in 2020 and"),
+    *((f"a citation list joined by {name}", f"seen in 25<sup><xref ref-type='bibr'>1</xref>{mark}</sup> cats", "seen in 25 cats")
+      for name, mark in [("a space", " 3"), ("a minus sign", "\u22123"), ("a word", " and <xref ref-type='bibr'>3</xref>"),
+                         ("a non-breaking hyphen", "\u2011<xref ref-type='bibr'>3</xref>")]),
+    ("a power before a cited number", "10<sup>9,<xref ref-type='bibr'>12</xref></sup> cells", "10^9 cells"),
+    ("a unit's power before a cited number", "24 kg/m<sup>2,<xref ref-type='bibr'>5</xref></sup>", "24 kg/m2"),
+    ("a word before a citation", "cats<sup>see <xref ref-type='bibr'>5</xref></sup> and", "cats and"),
+    ("a ten split in two", "5 \u00d7 <mml:mn>1</mml:mn><mml:msup><mml:mn>0</mml:mn><mml:mn>6</mml:mn></mml:msup> cells",
+     "5 \u00d7 10^6 cells"),
+    ("a script that starts with a space", "value<sub> max</sub>", "value max"),
+    ("a subscript after a number", "3<sub>10</sub>-helix and CO<sub>2</sub>", "3_10-helix and CO2"),
+    ("a script with a space inside", "C<sub>max </sub>was 4 on the 5<sup>th </sup>day", "Cmax was 4 on the 5th day"),
+    ("a mixed number", "<mml:mn>3</mml:mn><mml:mfrac><mml:mn>1</mml:mn><mml:mn>2</mml:mn></mml:mfrac> doses", "3 1/2 doses"),
+    ("a power with side scripts", "<mml:mmultiscripts><mml:mn>10</mml:mn><mml:none/><mml:mn>6</mml:mn></mml:mmultiscripts>",
+     "10^6"),
+    ("an isotope", "<mml:mmultiscripts><mml:mi>C</mml:mi><mml:mprescripts/><mml:mn>6</mml:mn><mml:mn>13</mml:mn>"
+     "</mml:mmultiscripts>", "_6^13C"),
+    ("a number with one under it", "<mml:munder><mml:mn>10</mml:mn><mml:mn>6</mml:mn></mml:munder>", "10_6"),
+    ("a number with one over it", "<mml:mover><mml:mn>10</mml:mn><mml:mn>6</mml:mn></mml:mover>", "10 6"),
+    ("a sum's limits", "<mml:munderover><mml:mo>\u2211</mml:mo><mml:mrow><mml:mi>i</mml:mi><mml:mo>=</mml:mo><mml:mn>1"
+     "</mml:mn></mml:mrow><mml:mn>10</mml:mn></mml:munderover>", "\u2211_(i=1)^10"),
+    ("a formula after a number", "2<disp-formula>5</disp-formula> and 3<inline-formula>4</inline-formula>", "2 5 and 3 4"),
+    ("an array", "<array><tbody><tr><td>12</td><td>5</td></tr><tr><td>7</td></tr></tbody></array>", "12 5 7"),
 ]:
     check(f"{label} keeps its value", body(f"<p>{inner}</p>") == f"## Results\n{want}", body(f"<p>{inner}</p>"))
 
@@ -170,12 +208,92 @@ short_row = em.split_units(body("<table-wrap><label>Table 1</label><table><tr><t
                                 "</table-wrap><p>Text.</p>"), structured=True)
 check("a one-cell row doesn't end the table", [u["columns"] for u in short_row][1:] == ["Sign | A | B"] * 2,
       str(short_row))
+
+
+def rows(inner):
+    return [(text[u["start"]:u["end"]], u["columns"]) for text in [body(inner + "<p>Text.</p>")]
+            for u in em.split_units(text, structured=True) if u["heading"] != "Results"]
+
+
+TWO = ("<table><tr><th>Sign</th><th>Placebo</th></tr><tr><td>Fever</td><td>30</td></tr></table>",
+       "<table><tr><th>Sign</th><th>Drug</th></tr><tr><td>Fever</td><td>5</td></tr></table>")
+OWN = [("Fever | 30 |", "Sign | Placebo"), ("Fever | 5 |", "Sign | Drug")]
+check("two tables in one box keep their own columns", rows(f"<table-wrap>{TWO[0]}{TWO[1]}</table-wrap>") == OWN,
+      str(rows(f"<table-wrap>{TWO[0]}{TWO[1]}</table-wrap>")))
+check("  ...and so do two boxes without a label",
+      rows(f"<table-wrap>{TWO[0]}</table-wrap><table-wrap>{TWO[1]}</table-wrap>") == OWN)
+for label, table, want in [
+    ("a one-column box keeps every row", "<tr><td>Stop aspirin first</td></tr><tr><td>Restart it after</td></tr>",
+     [("Stop aspirin first.", None), ("Restart it after.", None)]),
+    ("a one-column box keeps its heading", "<thead><tr><th>Key points</th></tr></thead><tbody><tr><td>Rest</td></tr></tbody>",
+     [("Key points.", None), ("Rest.", None)]),
+    ("a title row doesn't replace the columns", "<tr><td colspan='3'>Outcomes</td></tr><tr><td>Group</td><td>Mild</td>"
+     "<td>Severe</td></tr><tr><td>Cats</td><td>1</td><td>25</td></tr>",
+     [("Outcomes.", None), ("Cats | 1 | 25", "Group | Mild | Severe")]),
+    ("a one-cell heading leaves the rows as data", "<thead><tr><th>Baseline</th></tr></thead><tbody><tr><td>Deaths</td><td>54"
+     "</td></tr><tr><td>Male</td><td>30</td></tr></tbody>",
+     [("Baseline.", None), ("Deaths | 54 |", "\u2013 | \u2013"), ("Male | 30 |", "\u2013 | \u2013")]),
+    ("a table that is all heading is kept", "<thead><tr><th>Cats</th><th>4</th></tr></thead>",
+     [("Cats | 4 |", "\u2013 | \u2013")]),
+    ("a single row is data, not a heading", "<tr><td>Dosing advice</td></tr><tr><td>Adults</td><td>5 mg daily</td></tr>",
+     [("Dosing advice.", None), ("Adults | 5 mg daily |", "\u2013 | \u2013")]),
+    ("a merged cell in the first row doesn't shift the next", "<tr><td rowspan='2'>Cats</td><td>Male</td><td>4</td></tr><tr>"
+     "<td>Female</td><td>6</td></tr>", [("Cats | Female | 6", "Cats | Male | 4")]),
+    ("blank rows before the headings are skipped", "<tr><td/><td/></tr><tr><td>Group</td><td>Died</td></tr><tr><td>Cats</td>"
+     "<td>1</td></tr>", [("Cats | 1 |", "Group | Died")]),
+    ("a heading with one blank cell is still a heading", "<tr><td>Trait</td><td/></tr><tr><td>Age</td><td>5</td></tr>",
+     [("Age | 5 |", "Trait | \u2013")]),
+    ("a total in the table's foot is kept", "<thead><tr><th>Sign</th><th>n</th></tr></thead><tfoot><tr><td>Total</td><td>99"
+     "</td></tr></tfoot><tbody><tr><td>Fever</td><td>3</td></tr></tbody>",
+     [("Fever | 3 |", "Sign | n"), ("Total | 99 |", "Sign | n")]),
+    ("a blank heading row doesn't use up the first row", "<thead><tr><th/><th/></tr></thead><tbody><tr><td>Fever</td><td>30"
+     "</td></tr><tr><td>Cough</td><td>7</td></tr></tbody>",
+     [("Fever | 30 |", "\u2013 | \u2013"), ("Cough | 7 |", "\u2013 | \u2013")]),
+]:
+    got_rows = rows(f"<table-wrap><label>Table 1</label><table>{table}</table></table-wrap>")
+    check(label, got_rows == want, str(got_rows))
+
+
+def sections(*titles):
+    secs = "".join(f"<sec><title>{t}</title><p>Text.</p></sec>" for t in titles)
+    return [x[3:] for x in (ep.to_text(f"<article><body><p>A.</p>{secs}</body></article>".encode()) or "").split("\n")
+            if x.startswith("## ")][1:]
+
+
+ABOUT = ["Funding of primary care in Ghana", "Funding gaps in rural clinics", "Declaration of children's best interests",
+         "Data availability in rural clinics", "Conflict of interest in public health"]
+check("a section about funding or interests is kept", sections(*ABOUT) == ABOUT, str(sections(*ABOUT)))
+NOTES = ["Funding", "Funding statement", "Funding sources", "Sources of funding", "Conflict of interest",
+         "Conflicts of interest statement", "Competing interests", "Declaration of competing interest",
+         "Declaration of interests", "Declaration of conflicting interests", "Disclosure of interest",
+         "Competing financial interests", "Data availability", "Data availability statement"]
+check("  ...but the paper's own notices aren't", sections(*NOTES) == [], str(sections(*NOTES)))
+boxed = ep.to_text(b"<article><body><p>A.</p></body><floats-group><boxed-text><caption><title>Key points</title></caption>"
+                   b"<p>Rest helps.</p></boxed-text><fig-group><fig><label>Figure 1</label><caption><p>A cat.</p></caption></fig>"
+                   b"</fig-group></floats-group></article>")
+check("a box at the end of the file is kept",
+      boxed == "## Main text\nA.\n## Box\nKey points\nRest helps.\n### Figure 1 caption\nA cat.", boxed)
+check("a recommendation's title, a list's title and an image formula are kept",
+      body("<statement><label>Recommendation 1</label><title>Give 5 mg</title><p>Daily.</p></statement>"
+           "<list><title>Signs</title><list-item><p>Fever</p></list-item></list><disp-formula><graphic/></disp-formula>")
+      == "## Results\nRecommendation 1.\nGive 5 mg.\nDaily.\nSigns.\n- Fever\n[formula]")
+check("the main abstract is used, not a graphical one",
+      ep.to_text(b"<article><front><article-meta><abstract abstract-type='graphical'><p>Picture.</p></abstract><abstract>"
+                 b"<p>Real.</p></abstract></article-meta></front><body><p>A.</p></body></article>")
+      == "## Abstract\nReal.\n## Main text\nA.")
+check("an abstract from the record keeps its values",
+      ep._plain("HER2(-), <sup>1</sup>25 cats, 10<i><sup>6</sup></i> cells, 3<sub>10</sub>, CO<sub>2</sub>")
+      == "HER2(-), 1 25 cats, 10^6 cells, 3_10, CO2",
+      ep._plain("HER2(-), <sup>1</sup>25 cats, 10<i><sup>6</sup></i> cells, 3<sub>10</sub>, CO<sub>2</sub>"))
 check("numbered titles lose only their number",
       [ep._NUMBERING.sub("", t) for t in ("3 Results", "3. Results", "2.1 Cats", "1.5 mg dose", "2019 Outbreak")]
       == ["Results", "Results", "Cats", "1.5 mg dose", "2019 Outbreak"])
 started = time.monotonic()
 body("<p>" + " " * 400_000 + "(" * 50_000 + "</p>")
 check("a run of spaces doesn't stall the server", time.monotonic() - started < 2)
+started = time.monotonic()
+body("<p>" + "<sup>1,<xref ref-type='fn'/></sup>" * 40_000 + "</p>")
+check("a run of citations doesn't stall it either", time.monotonic() - started < 2)
 huge = ("<table-wrap><label>Table 1</label><table>" + f"<tr>{'<td colspan=\"9999\" rowspan=\"9999\">x</td>' * 3}</tr>" * 3000
         + "</table></table-wrap><p>Text.</p>")
 check("a table can't blow up the text", len(body(huge)) < 2_000_000, str(len(body(huge))))
@@ -205,12 +323,13 @@ WEB = "https://example.org/cats"
 sent = []
 
 
-def find(urls, search=200, xml=200, delay=0.0, time_limit=5.0):
+def find(urls, search=200, xml=200, delay=0.0, search_delay=0.0, time_limit=5.0):
     sent.clear()
 
     async def handler(request):
         sent.append(request)
         if request.url.path.endswith("/search"):
+            await asyncio.sleep(search_delay)
             return httpx.Response(search, json={"resultList": {"result": RECORDS}})
         await asyncio.sleep(delay)
         return httpx.Response(xml, content=XML.encode())
@@ -242,9 +361,11 @@ def retracted(types, title="A cat", source="MED"):
 
 check("a removed or withdrawn preprint is seen", retracted(["Preprint", "Preprint-removal"])
       and retracted(["Preprint-withdrawal"]) and retracted(["Preprint"], "WITHDRAWN: A cat", "PPR")
-      and retracted(["Preprint"], "Retracted article: A cat"))
+      and retracted(["Preprint"], "Retracted article: A cat") and retracted([], "Retracted Article: A cat"))
 check("  ...but not a retraction notice, or a title that uses the word",
       not retracted(["Retraction of Publication"]) and not retracted([], "Withdrawn patients in cat trials"))
+check("  ...nor a study about retracted papers", not retracted([], "Retracted publications: a bibliometric study"))
+check("  ...but a bracketed mark counts", retracted([], "[Retracted] MiR-21 in cancer"))
 check("  ...nor an outdated Cochrane review", not retracted(["Review"], "WITHDRAWN: Interventions for obese cats"))
 check("a journal is named without its library suffix", papers[DOG]["published"] == "Lancet \u00b7 2023",
       str(papers[DOG]["published"]))
@@ -259,6 +380,7 @@ check("a full text over the limit is dropped",
       (lambda cap: (setattr(ep, "MAX_XML_BYTES", 100), find([CAT_DOI])[CAT_DOI]["text"],
                     setattr(ep, "MAX_XML_BYTES", cap))[1])(ep.MAX_XML_BYTES) is None)
 slow = find([CAT_DOI], delay=2.0, time_limit=0.3)
+check("a slow search is given up too", find([CAT_DOI], search_delay=2.0, time_limit=0.3) is None)
 check("a slow full text is given up, not waited for", slow[CAT_DOI]["text"] is None and slow[CAT_DOI]["title"])
 
 print()
